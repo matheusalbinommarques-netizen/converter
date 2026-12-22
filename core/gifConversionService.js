@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { convertVideoToGif } = require('../infra/videoConverter');
-const { getOutputDirForKind } = require('../infra/outputService');
+const { resolveOutputDir } = require('../infra/outputService');
 
 /**
  * Regras de negócio para vídeo -> GIF.
@@ -35,15 +35,11 @@ async function videoToGif(inputPath, options = {}) {
       ? Math.max(1, Math.round(options.fps))
       : undefined;
 
-  const finalOutputDir = options.outputDir || getOutputDirForKind('video-gif');
-
-  const resultPath = await convertVideoToGif(inputPath, {
+  return convertVideoToGif(inputPath, {
     width,
     fps,
-    outputDir: finalOutputDir,
+    outputDir: resolveOutputDir('video-gif', options.outputDir),
   });
-
-  return resultPath;
 }
 
 module.exports = {

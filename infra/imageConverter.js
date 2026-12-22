@@ -5,7 +5,11 @@
 const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
-const { getOutputDirForKind } = require('./outputService');
+const { resolveOutputDir } = require('./outputService');
+
+// No Windows, um arquivo aberto pelo cache do libvips pode impedir que o
+// usuário mova a entrada ou que a fila remova sua pasta temporária.
+if (process.platform === 'win32') sharp.cache({ files: 0 });
 
 /**
  * Garante que o input existe.
@@ -24,12 +28,13 @@ function assertInputExists(inputPath) {
 async function convertImageToJpeg(inputPath, outputDir) {
   assertInputExists(inputPath);
 
-  const finalOutputDir = outputDir || getOutputDirForKind('image');
+  const finalOutputDir = resolveOutputDir('image', outputDir);
 
   const baseName = path.basename(inputPath, path.extname(inputPath));
   const outPath = path.join(finalOutputDir, `${baseName}.jpg`);
 
   await sharp(inputPath)
+    .autoOrient()
     .jpeg({
       quality: 80,
       mozjpeg: true,
@@ -42,7 +47,7 @@ async function convertImageToJpeg(inputPath, outputDir) {
 /**
  * Conversão genérica de imagem:
  * - targetFormat: 'jpg' | 'jpeg' | 'png' | 'webp'
- * - quality: 1–100 (opcional)
+ * - quality: 1–100 para JPEG e WebP (opcional)
  * - width: px (opcional)
  * - outputDir: opcional (se não vier, vai para Imagens convertidas)
  */
@@ -67,7 +72,7 @@ async function convertImage(inputPath, options = {}) {
     );
   }
 
-  const finalOutputDir = outputDir || getOutputDirForKind('image');
+  const finalOutputDir = resolveOutputDir('image', outputDir);
 
   const baseName = path.basename(inputPath, path.extname(inputPath));
   const ext =
@@ -76,7 +81,8 @@ async function convertImage(inputPath, options = {}) {
       : normalizedFormat;
   const outPath = path.join(finalOutputDir, `${baseName}.${ext}`);
 
-  let pipeline = sharp(inputPath);
+  const animated = ext === 'webp' && path.extname(inputPath).toLowerCase() === '.webp';
+  let pipeline = sharp(inputPath, { animated }).autoOrient();
 
   if (width && Number.isFinite(width)) {
     pipeline = pipeline.resize({
@@ -86,16 +92,12 @@ async function convertImage(inputPath, options = {}) {
   }
 
   const formatOptions = {};
-  if (typeof quality === 'number' && quality > 0 && quality <= 100) {
+  // Em PNG, definir quality ativa a quantização de paleta até no valor 100.
+  if (ext !== 'png' && Number.isFinite(quality) && quality >= 1 && quality <= 100) {
     formatOptions.quality = Math.round(quality);
   }
 
-  pipeline = pipeline.toFormat(
-    normalizedFormat === 'jpeg' ? 'jpeg' : normalizedFormat,
-    formatOptions
-  );
-
-  await pipeline.toFile(outPath);
+  await pipeline.toFormat(ext === 'jpg' ? 'jpeg' : ext, formatOptions).toFile(outPath);
   return outPath;
 }
 

@@ -2,28 +2,21 @@
 const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
-const ffmpeg = require('fluent-ffmpeg');
-const ffmpegStatic = require('ffmpeg-static');
-const ffprobeStatic = require('ffprobe-static');
-const { getOutputDirForKind } = require('../infra/outputService');
-
-ffmpeg.setFfmpegPath(ffmpegStatic);
-ffmpeg.setFfprobePath(ffprobeStatic.path);
+const { promisify } = require('node:util');
+const execute = promisify(require('node:child_process').execFile);
+const { resolveOutputDir, withTemporaryDirectory } = require('../infra/outputService');
+const { resolveFfmpegPath } = require('../infra/binaryPaths');
 
 /**
  * Tenta ler metadados JSON gerados pelo spritesheet (do próprio app).
  * Usa: frameWidth, frameHeight, frameCount, videoFps (se tiver).
  * Se não encontrar, lança erro – que será tratado pelo chamador.
  */
-function tryLoadSheetMetaJson(sheetPath) {
+async function tryLoadSheetMetaJson(sheetPath) {
   const parsed = path.parse(sheetPath);
   const metaPath = path.join(parsed.dir, `${parsed.name}.json`);
 
-  if (!fs.existsSync(metaPath)) {
-    throw new Error(`JSON não encontrado: ${metaPath}`);
-  }
-
-  const raw = fs.readFileSync(metaPath, 'utf8');
+  const raw = await fs.promises.readFile(metaPath, 'utf8');
   const meta = JSON.parse(raw);
 
   const frameWidth =
@@ -36,7 +29,7 @@ function tryLoadSheetMetaJson(sheetPath) {
     meta.meta?.frameHeight ||
     (meta.frames && meta.frames[0]?.h);
 
-  let frameCount =
+  const frameCount =
     meta.frameCount ||
     meta.meta?.frameCount ||
     (meta.frames && meta.frames.length);
@@ -46,7 +39,8 @@ function tryLoadSheetMetaJson(sheetPath) {
     meta.meta?.videoFps ||
     null;
 
-  if (!frameWidth || !frameHeight) {
+  if (!Number.isSafeInteger(frameWidth) || frameWidth < 1 ||
+      !Number.isSafeInteger(frameHeight) || frameHeight < 1) {
     throw new Error(
       'Metadados da spritesheet não possuem frameWidth/frameHeight válidos.'
     );
@@ -55,7 +49,7 @@ function tryLoadSheetMetaJson(sheetPath) {
   return {
     frameWidth,
     frameHeight,
-    frameCount: frameCount || 0,
+    frameCount: Number.isSafeInteger(frameCount) ? frameCount : 0,
     videoFps,
   };
 }
@@ -95,7 +89,7 @@ async function spritesheetToVideo(sheetPath, options = {}) {
 
   // 1) Metadados reais da imagem (largura/altura da sheet)
   const sheetImage = sharp(sheetPath);
-  const { width: sheetWidth, height: sheetHeight } = await sheetImage.metadata();
+  const { width: sheetWidth, height: sheetHeight, pages } = await sheetImage.metadata();
 
   if (!sheetWidth || !sheetHeight) {
     throw new Error('Não foi possível obter largura/altura da spritesheet.');
@@ -111,18 +105,13 @@ async function spritesheetToVideo(sheetPath, options = {}) {
   // 2) Primeiro, tenta JSON (modo "perfeito")
   let metaFromJson = false;
   try {
-    const meta = tryLoadSheetMetaJson(sheetPath);
+    const meta = await tryLoadSheetMetaJson(sheetPath);
     frameWidth = meta.frameWidth;
     frameHeight = meta.frameHeight;
     frameCount = meta.frameCount;
     videoFpsFromJson = meta.videoFps || null;
     metaFromJson = true;
-  } catch (err) {
-    console.warn(
-      '[spritesheetToVideo] JSON não encontrado ou inválido, usando heurística:',
-      err.message
-    );
-  }
+  } catch { /* Sem metadados válidos, usar a grade informada ou inferida. */ }
 
   // 3) Se não tiver JSON, usa opções + heurísticas
   if (!metaFromJson) {
@@ -214,98 +203,77 @@ async function spritesheetToVideo(sheetPath, options = {}) {
     }
   }
 
-  // 4) FPS final: JSON > options > default 12
-  const fpsOption =
-    options.fps && Number.isFinite(options.fps) ? options.fps : null;
-  const fps = videoFpsFromJson || fpsOption || 12;
-
-  const cleanupFrames = options.cleanupFrames !== false;
-
-  // Diretório onde vamos gerar temporariamente os frames e o vídeo final
-  const outputDir = getOutputDirForKind('spritesheet-video');
-  const framesDir = path.join(outputDir, `${parsed.name}_rebuild_frames`);
-
-  if (!fs.existsSync(framesDir)) {
-    fs.mkdirSync(framesDir, { recursive: true });
+  // Respeitar a taxa escolhida na interface. O campo em branco preserva a
+  // taxa anotada pelo extrator de vídeo.
+  if (options.fps != null && (!Number.isFinite(options.fps) || options.fps <= 0)) {
+    throw new Error('Informe uma taxa de quadros positiva.');
   }
+  const originalFps = Number.isFinite(videoFpsFromJson) && videoFpsFromJson > 0
+    ? videoFpsFromJson
+    : 12;
+  const fps = options.fps ?? originalFps;
+  const outputDir = resolveOutputDir('spritesheet-video', options.outputDir);
+  const videoPath = path.join(outputDir, parsed.name + '_rebuild.mp4');
 
-  // 5) Extrai cada frame da grade, garantindo que nunca saia da imagem
-  const extractPromises = [];
-  for (let i = 0; i < frameCount; i++) {
-    const row = Math.floor(i / columns);
-    const col = i % columns;
-
-    const left = col * frameWidth;
-    const top = row * frameHeight;
-
-    if (
-      left < 0 ||
-      top < 0 ||
-      left + frameWidth > sheetWidth ||
-      top + frameHeight > sheetHeight
-    ) {
-      console.warn(
-        `[spritesheetToVideo] Ignorando frame fora dos limites: i=${i}, left=${left}, top=${top}`
-      );
-      continue;
+  // untile decodifica a folha uma vez e entrega os quadros diretamente ao
+  // codificador, inclusive quando a última linha tem células vazias.
+  if (options.cleanupFrames !== false && !(pages > 1)) {
+    const filters = [];
+    // O WebP pode usar crominância subamostrada, que exige recortes pares.
+    if (ext === '.webp' && (frameWidth % 2 || frameHeight % 2)) filters.push('format=rgb24');
+    if (columns * frameWidth !== sheetWidth || rows * frameHeight !== sheetHeight) {
+      filters.push(`crop=${columns * frameWidth}:${rows * frameHeight}:0:0`);
     }
-
-    const outPath = path.join(
-      framesDir,
-      `frame-${String(i).padStart(6, '0')}.png`
-    );
-
-    const p = sharp(sheetPath)
-      .extract({
-        left,
-        top,
-        width: frameWidth,
-        height: frameHeight,
-      })
-      .toFile(outPath);
-
-    extractPromises.push(p);
-  }
-
-  await Promise.all(extractPromises);
-
-  const outputPath = path.join(outputDir, `${parsed.name}_rebuild.mp4`);
-
-  // 6) Monta o vídeo com FFmpeg a partir da sequência de PNGs
-  await new Promise((resolve, reject) => {
-    ffmpeg()
-      .input(path.join(framesDir, 'frame-%06d.png'))
-      .inputFPS(fps)
-      .outputOptions(['-c:v libx264', '-pix_fmt yuv420p'])
-      .on('error', (err) => {
-        reject(new Error(`Erro no FFmpeg (sheet→vídeo): ${err.message}`));
-      })
-      .on('end', () => {
-        resolve();
-      })
-      .save(outputPath);
-  });
-
-  if (cleanupFrames) {
+    filters.push(`untile=${columns}x${rows}`, 'settb=AVTB', `setpts=N/(${fps}*TB)`,
+      'pad=ceil(iw/2)*2:ceil(ih/2)*2');
     try {
-      const files = fs.readdirSync(framesDir);
-      for (const f of files) {
-        fs.unlinkSync(path.join(framesDir, f));
-      }
-      fs.rmdirSync(framesDir);
+      await execute(resolveFfmpegPath(), [
+        '-nostdin', '-loglevel', 'error', '-threads', '1', '-filter_threads', '1',
+        '-i', sheetPath, '-vf', filters.join(','), '-frames:v', String(frameCount),
+        '-r', String(fps), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', videoPath,
+      ], { windowsHide: true });
+      return { videoPath };
     } catch (err) {
-      console.warn(
-        'Falha ao limpar frames temporários (spritesheet→vídeo):',
-        err.message
-      );
+      // Algumas versões externas do FFmpeg não incluem o filtro untile.
+      if (!/No such filter.*untile/i.test(err.stderr || '')) {
+        throw new Error('Erro ao reconstruir o vídeo. ' + (err.stderr || err.message));
+      }
     }
   }
 
-  return {
-    videoPath: outputPath,
-  };
+  const ffmpeg = require('fluent-ffmpeg');
+  return withTemporaryDirectory(outputDir, async (framesDir) => {
+    // Limitar as decodificações simultâneas e aguardar todas as escritas em
+    // andamento antes de remover a pasta, inclusive se uma delas falhar.
+    const batchSize = 4;
+    for (let start = 0; start < frameCount; start += batchSize) {
+      const count = Math.min(batchSize, frameCount - start);
+      const batch = Array.from({ length: count }, async (_, offset) => {
+        const index = start + offset;
+        const left = (index % columns) * frameWidth;
+        const top = Math.floor(index / columns) * frameHeight;
+        const filename = 'frame-' + String(index).padStart(6, '0') + '.png';
+        return sharp(sheetPath)
+          .extract({ left, top, width: frameWidth, height: frameHeight })
+          .toFile(path.join(framesDir, filename));
+      });
+      const failed = (await Promise.allSettled(batch)).find((item) => item.status === 'rejected');
+      if (failed) throw failed.reason;
+    }
+
+    await new Promise((resolve, reject) => {
+      ffmpeg()
+        .setFfmpegPath(resolveFfmpegPath())
+        .input(path.join(framesDir, 'frame-%06d.png'))
+        .inputFPS(fps)
+        .videoFilters('pad=ceil(iw/2)*2:ceil(ih/2)*2')
+        .outputOptions(['-c:v libx264', '-pix_fmt yuv420p'])
+        .on('error', (err) => reject(new Error('Erro ao reconstruir o vídeo. ' + err.message)))
+        .on('end', resolve)
+        .save(videoPath);
+    });
+    return { videoPath };
+  }, options.cleanupFrames === false);
 }
 
-module.exports = {
-  spritesheetToVideo,
-};
+module.exports = { spritesheetToVideo };

@@ -6,7 +6,6 @@ const os = require('os');
 const CONFIG_DIR = path.join(os.homedir(), '.converter');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 
-// defaultConfig compatível com o que você já vinha usando nos testes
 const defaultConfig = {
   version: 1,
   // estratégia de saída padrão:
@@ -16,18 +15,42 @@ const defaultConfig = {
   customOutputDir: '',
   defaultOutputDir: null,
 
-  // preset mais recente usado (por tipo de conversão)
-  // exemplo:
-  // lastPreset: {
-  //   kind: "image",
-  //   options: { targetFormat: "webp", width: 1024, quality: 80 }
-  // }
+  // Mantém o último preset no formato antigo para leitores da versão 1.
   lastPreset: null,
   lastPresetUpdatedAt: null,
 
   // último formato simples usado (ex: 'webp', 'png', etc.), caso queira
   lastFormat: null,
 };
+
+function presetOptions(options) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) return {};
+  return Object.fromEntries(
+    Object.entries(options).filter(([key, value]) => key !== 'outputDir' && value !== undefined)
+  );
+}
+
+// Migra o preset único sem perder outros campos do arquivo de configuração.
+// A migração só é gravada na próxima alteração feita pelo usuário.
+function normalizeConfig(raw = {}) {
+  const config = { ...defaultConfig, ...raw };
+  const presets = Object.create(null);
+  if (config.lastPresets && typeof config.lastPresets === 'object') {
+    for (const [kind, options] of Object.entries(config.lastPresets)) {
+      presets[kind] = presetOptions(options);
+    }
+  }
+  const last = config.lastPreset;
+  if (typeof last?.kind === 'string' && last.kind) {
+    const options = presetOptions(last.options);
+    config.lastPreset = { kind: last.kind, options };
+    presets[last.kind] = options;
+  } else {
+    config.lastPreset = null;
+  }
+  config.lastPresets = presets;
+  return config;
+}
 
 /**
  * Garante que a pasta de config existe.
@@ -44,14 +67,13 @@ function ensureConfigDir() {
 function loadConfig() {
   try {
     if (!fs.existsSync(CONFIG_FILE)) {
-      return { ...defaultConfig };
+      return normalizeConfig();
     }
     const raw = fs.readFileSync(CONFIG_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    return { ...defaultConfig, ...parsed };
+    return normalizeConfig(JSON.parse(raw));
   } catch (err) {
     console.warn('Falha ao ler config, usando defaults:', err.message);
-    return { ...defaultConfig };
+    return normalizeConfig();
   }
 }
 
@@ -60,17 +82,16 @@ function loadConfig() {
  */
 function saveConfig(config) {
   ensureConfigDir();
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), 'utf8');
+  const next = normalizeConfig(config);
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), 'utf8');
+  return next;
 }
 
 /**
  * Faz merge da config atual com um patch e salva.
  */
 function updateConfig(patch) {
-  const current = loadConfig();
-  const next = { ...current, ...patch };
-  saveConfig(next);
-  return next;
+  return saveConfig({ ...loadConfig(), ...patch });
 }
 
 /**
@@ -78,23 +99,11 @@ function updateConfig(patch) {
  * Ex: rememberLastPreset("image", { targetFormat: "webp", width: 1024, quality: 80 })
  */
 function rememberLastPreset(kind, options) {
-  if (!kind) return;
-
-  const current = loadConfig();
-
-  const lastPreset = {
-    kind,
-    options: options || {},
-  };
-
-  const next = {
-    ...current,
-    lastPreset,
+  if (typeof kind !== 'string' || !kind) return;
+  return updateConfig({
+    lastPreset: { kind, options },
     lastPresetUpdatedAt: new Date().toISOString(),
-  };
-
-  saveConfig(next);
-  return lastPreset;
+  }).lastPreset;
 }
 
 /**
@@ -104,14 +113,8 @@ function rememberLastPreset(kind, options) {
  * Ex: getLastPreset("image") => { targetFormat: "webp", width: 1024, quality: 80 } | null
  */
 function getLastPreset(kind) {
-  if (!kind) return null;
-  const config = loadConfig();
-  const lp = config.lastPreset;
-
-  if (!lp || typeof lp !== 'object') return null;
-  if (lp.kind !== kind) return null;
-
-  return lp.options || null;
+  if (typeof kind !== 'string' || !kind) return null;
+  return loadConfig().lastPresets[kind] || null;
 }
 
 module.exports = {

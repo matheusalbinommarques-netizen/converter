@@ -1,249 +1,221 @@
-// main.js
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
-const path = require('path');
-
+const { app, BrowserWindow, ipcMain, dialog, shell, screen } = require('electron');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { QueueManager } = require('./core/queueManager');
 const { createTask } = require('./core/taskTypes');
-const {
-  rememberLastPreset,
-  getLastPreset,
-} = require('./core/configService');
+const { rememberLastPreset, getLastPreset } = require('./core/configService');
+const { getSubfolderNameForKind, withTemporaryDirectory } = require('./infra/outputService');
+const { modes, grouped, accepts, extensions, optionsFor } = require('./ui/catalog');
 
-let mainWindow = null;
 const queueManager = new QueueManager();
+const source = path.join(__dirname, 'index.html');
+const approvedFiles = new Set();
+const approvedFolders = new Set();
+const active = t => ['pending', 'running'].includes(t.status);
+let mainWindow;
+let quitWhenIdle = false;
+const overlay = dark => ({
+  color: dark ? '#171922' : '#f6f7fb',
+  symbolColor: dark ? '#f2f3fd' : '#24263a', height: 38,
+});
 
-// Cria a janela principal
 function createWindow() {
+  const area = screen.getPrimaryDisplay().workAreaSize;
   mainWindow = new BrowserWindow({
-    width: 1080,
-    height: 720,
+    width: Math.min(area.width, 1280), height: Math.min(area.height, 834),
+    minWidth: Math.min(area.width, 820), minHeight: Math.min(area.height, 600),
+    title: 'Universal Converter', backgroundColor: '#f6f7fb', show: false,
+    titleBarStyle: 'hidden', titleBarOverlay: overlay(false),
+    autoHideMenuBar: true,
+    icon: path.join(__dirname, 'logo', 'converter.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false,
     },
-    backgroundColor: '#020617',
-    show: true,
   });
-
-  mainWindow.loadFile(path.join(__dirname, 'index.html'));
-
-  mainWindow.on('closed', () => {
-    mainWindow = null;
-  });
-}
-
-// Filtros por tipo de conversão
-function getFileFiltersForKind(kind) {
-  // Imagens de entrada
-  if (
-    kind === 'image' ||
-    kind === 'spritesheet' ||
-    kind === 'spritesheet-video' ||
-    kind === 'image-pdf' // imagens -> PDF
-  ) {
-    return [
-      {
-        name: 'Imagens',
-        extensions: ['png', 'jpg', 'jpeg', 'webp'],
-      },
-    ];
-  }
-
-  // PDFs de entrada
-  if (kind === 'pdf-image') {
-    return [
-      {
-        name: 'PDF',
-        extensions: ['pdf'],
-      },
-    ];
-  }
-
-  // Vídeos de entrada
-  if (
-    kind === 'video-mp3' ||
-    kind === 'video-gif' ||
-    kind === 'video-spritesheet'
-  ) {
-    return [
-      {
-        name: 'Vídeos',
-        extensions: ['mp4', 'mkv', 'avi', 'mov', 'webm'],
-      },
-    ];
-  }
-
-  // Fallback genérico
-  return [
-    {
-      name: 'Arquivos',
-      extensions: ['*'],
-    },
-  ];
-}
-
-// ==== IPC HANDLERS ====
-
-// Abre diálogo de seleção de arquivos
-ipcMain.handle('choose-files', async (event, payload) => {
-  // preload pode mandar string ou { kind }
-  const kind =
-    typeof payload === 'string'
-      ? payload
-      : payload && payload.kind
-      ? payload.kind
-      : null;
-
-  const filters = getFileFiltersForKind(kind);
-
-  const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Selecionar arquivos para conversão',
-    properties: ['openFile', 'multiSelections'],
-    filters,
-  });
-
-  if (result.canceled) {
-    return [];
-  }
-
-  return result.filePaths || [];
-});
-
-// Enfileira tarefas de conversão
-ipcMain.handle('enqueue-tasks', async (event, payload) => {
-  const { kind, filePaths, options } = payload || {};
-
-  if (!kind || !Array.isArray(filePaths) || filePaths.length === 0) {
-    throw new Error('Parâmetros inválidos para enqueue-tasks.');
-  }
-
-  // Lembrar último preset (quando fizer sentido)
-  try {
-    rememberLastPreset(kind, options || {});
-  } catch (err) {
-    console.warn('[main] Falha ao lembrar lastPreset:', err.message);
-  }
-
-  const newTasks = [];
-
-  // Kinds que usam *vários arquivos* na mesma tarefa:
-  // - spritesheet        → várias imagens -> 1 spritesheet
-  // - image-pdf          → várias imagens -> 1 PDF
-  if (kind === 'spritesheet' || kind === 'image-pdf') {
-    const task = createTask({
-      kind,
-      inputPaths: filePaths,
-      options: options || {},
+  const contents = mainWindow.webContents;
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', event => event.preventDefault());
+  contents.session.setPermissionRequestHandler((_wc, _permission, done) => done(false));
+  mainWindow.loadFile(source);
+  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.on('close', event => {
+    if (!queueManager.queue.some(active)) return;
+    event.preventDefault();
+    const action = dialog.showMessageBoxSync(mainWindow, {
+      type: 'question', title: 'Conversões em andamento',
+      message: 'Ainda há conversões na fila.',
+      detail: queueManager.isPaused ? 'Ao escolher fechar no fim, a fila será retomada para concluir os arquivos.' :
+        'Você pode acompanhar as tarefas ou fechar o aplicativo quando elas terminarem.',
+      buttons: ['Continuar aqui', 'Fechar ao terminar'], defaultId: 0, cancelId: 0,
     });
-    queueManager.addTask(task);
-    newTasks.push(task);
-  } else {
-    // Demais tipos -> uma task por arquivo
-    for (const p of filePaths) {
-      const task = createTask({
-        kind,
-        inputPaths: [p],
-        options: options || {},
-      });
-      queueManager.addTask(task);
-      newTasks.push(task);
+    quitWhenIdle = action === 1;
+    if (quitWhenIdle) {
+      setPaused(false);
+      mainWindow.minimize();
     }
-  }
-
-  return newTasks;
-});
-
-// Expor último preset via IPC para a UI (usado pelo preload como "config-get-last-preset")
-ipcMain.handle('config-get-last-preset', async (event, payload) => {
-  try {
-    const kind =
-      typeof payload === 'string'
-        ? payload
-        : payload && payload.kind
-        ? payload.kind
-        : null;
-    if (!kind) return null;
-    return getLastPreset(kind);
-  } catch (err) {
-    console.warn('[main] Falha ao obter lastPreset:', err.message);
-    return null;
-  }
-});
-
-// Lembrar último preset via IPC (usado pelo preload como "config-remember-last-preset")
-ipcMain.handle('config-remember-last-preset', async (event, payload) => {
-  try {
-    const kind = payload && payload.kind ? payload.kind : null;
-    const options = payload && payload.options ? payload.options : {};
-    if (!kind) return false;
-    rememberLastPreset(kind, options);
-    return true;
-  } catch (err) {
-    console.warn('[main] Falha ao salvar lastPreset:', err.message);
-    return false;
-  }
-});
-
-// Abrir pasta do arquivo de saída
-ipcMain.handle('open-in-folder', async (event, fullPath) => {
-  if (!fullPath) return;
-  try {
-    await shell.showItemInFolder(fullPath);
-  } catch (err) {
-    console.error('[main] Falha ao abrir pasta:', err.message);
-  }
-});
-
-// Encaminhar eventos da fila para o renderer
-function setupQueueEventsForwarding() {
-  const forward = (type) => (task) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.webContents.send('queue-event', {
-      type,
-      task,
-      errorMessage: task && task.errorMessage ? task.errorMessage : null,
-    });
-  };
-
-  queueManager.on('task-added', forward('task-added'));
-  queueManager.on('task-started', forward('task-started'));
-  queueManager.on('task-completed', forward('task-completed'));
-  queueManager.on('task-failed', (task, err) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.webContents.send('queue-event', {
-      type: 'task-failed',
-      task,
-      errorMessage:
-        (task && task.errorMessage) ||
-        (err && err.message) ||
-        'Falha desconhecida',
-    });
   });
-  queueManager.on('idle', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    mainWindow.webContents.send('queue-event', {
-      type: 'idle',
-      task: null,
-      errorMessage: null,
-    });
+  mainWindow.on('restore', () => { quitWhenIdle = false; });
+  mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+function handle(channel, callback) {
+  ipcMain.handle(channel, (event, payload) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents ||
+        event.senderFrame !== mainWindow.webContents.mainFrame ||
+        event.senderFrame.url !== pathToFileURL(source).href) {
+      throw new Error('Janela não autorizada.');
+    }
+    return callback(payload);
   });
 }
 
-// ==== CICLO DE VIDA DO APP ====
+async function registerFiles(paths) {
+  const result = [];
+  const files = [...new Set(paths)].filter(file => typeof file === 'string' && path.isAbsolute(file));
+  for (let offset = 0; offset < files.length; offset += 12) {
+    const slice = files.slice(offset,offset+12);
+    result.push(...await Promise.all(slice.map(async file => {
+      const info = await fs.stat(file).catch(() => null);
+      if (info?.isFile()) approvedFiles.add(file);
+      return { path: file, size: info?.isFile() ? info.size : null };
+    })));
+  }
+  return result;
+}
+
+handle('choose-files', async kind => {
+  const mode = Object.hasOwn(modes, kind) ? modes[kind] : null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Adicionar arquivos', properties: ['openFile', 'multiSelections'],
+    filters: [{ name: mode?.title || 'Formatos compatíveis', extensions: mode?.inputs || extensions }],
+  });
+  return result.canceled ? [] : registerFiles(result.filePaths);
+});
+handle('files-dropped', registerFiles);
+handle('pick-output', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Escolher pasta de saída', properties: ['openDirectory', 'createDirectory'],
+  });
+  if (result.canceled) return null;
+  const [folder] = result.filePaths;
+  approvedFolders.add(folder);
+  return folder;
+});
+
+let imaging;
+function imageEngine() {
+  if (!imaging) {
+    imaging = require('sharp');
+    imaging.cache({ files: 0, memory: 24, items: 40 });
+  }
+  return imaging;
+}
+handle('file-preview', async file => {
+  if (!approvedFiles.has(file) || !accepts('image', file)) return null;
+  try {
+    const sharp = imageEngine();
+    const image = sharp(file, { limitInputPixels: 50_000_000 });
+    const { width, height, pages, orientation } = await image.metadata();
+    const data = await image.rotate().resize(112, 112, { fit: 'inside' }).png().toBuffer();
+    const swapped = orientation >= 5;
+    return { url: `data:image/png;base64,${data.toString('base64')}`,
+      width: swapped ? height : width, height: swapped ? width : height, animated: pages > 1 };
+  } catch { return null; }
+});
+
+let comparing = false;
+handle('compare-image', async ({file,options}) => {
+  if (!approvedFiles.has(file) || !accepts('image',file)) throw new Error('Selecione uma imagem primeiro.');
+  if (comparing) throw new Error('Aguarde a prévia anterior terminar.');
+  const checked = optionsFor('image',options);
+  const sharp = imageEngine();
+  comparing = true;
+  try {
+    const meta = await sharp(file).metadata();
+    if (meta.pages > 1 || meta.width * meta.height > 24000000) {
+      throw new Error('A comparação aceita imagens estáticas de até 24 megapixels. Você pode converter normalmente.');
+    }
+    const preview = async input => {
+      const bytes = await sharp(input).autoOrient().resize(920,570,{fit:'inside',withoutEnlargement:true}).png().toBuffer();
+      return 'data:image/png;base64,' + bytes.toString('base64');
+    };
+    return await withTemporaryDirectory(app.getPath('temp'), async outputDir => {
+      const output = await require('./infra/imageConverter').convertImage(file,{ ...checked,outputDir });
+      const {width,height} = await sharp(output).metadata();
+      return {
+        original: await preview(file), converted: await preview(output), width, height,
+        before: (await fs.stat(file)).size, after: (await fs.stat(output)).size,
+      };
+    });
+  } finally { comparing = false; }
+});
+
+handle('enqueue-tasks', ({ kind, filePaths, options, outputDir, remember = true }) => {
+  if (!Object.hasOwn(modes, kind) || !Array.isArray(filePaths) || !filePaths.length ||
+      !filePaths.every(p => approvedFiles.has(p) && accepts(kind, p))) {
+    throw new Error('Confira se os arquivos são compatíveis com a conversão.');
+  }
+  if (outputDir && !approvedFolders.has(outputDir)) throw new Error('Escolha novamente a pasta de saída.');
+  const checked = optionsFor(kind, options);
+  if (remember) {
+    try { rememberLastPreset(kind, checked); }
+    catch (error) { console.warn('Não foi possível salvar os ajustes.', error.message); }
+  }
+  const paths = Array.from(new Set(filePaths));
+  const groups = grouped(kind) ? [paths] : paths.map(p => [p]);
+  const tasks = groups.map(inputPaths => createTask({
+    kind, inputPaths, options: { ...checked, ...(outputDir ? { outputDir } : {}) },
+  }));
+  for (const task of tasks) queueManager.addTask(task);
+  return tasks;
+});
+handle('config-get-last-preset', kind => Object.hasOwn(modes, kind) ? getLastPreset(kind) : null);
+handle('get-session', () => ({
+  tasks: queueManager.queue, version: app.getVersion(), paused: queueManager.isPaused,
+  destinations: Object.fromEntries(Object.keys(modes).map(kind => [kind, getSubfolderNameForKind(kind)])),
+}));
+function setPaused(value) {
+  const paused = queueManager.setPaused(value === true);
+  forward('queue-state', null);
+  return paused;
+}
+handle('set-paused',setPaused);
+handle('set-theme', dark => mainWindow.setTitleBarOverlay(overlay(dark === true)));
+handle('open-in-folder', async file => {
+  if (!queueManager.queue.some(t => t.resultPaths?.includes(file))) throw new Error('Saída desconhecida.');
+  await fs.access(file).catch(() => { throw new Error('O arquivo foi removido ou mudou de lugar.'); });
+  shell.showItemInFolder(file);
+});
+handle('cancel-pending', id => {
+  const task = queueManager.queue.find(item => item.id === id);
+  if (task?.status !== 'pending') return false;
+  task.status = 'cancelled';
+  forward('task-cancelled', task);
+  return true;
+});
+handle('clear-finished', () => {
+  const removed = queueManager.queue.filter(item => !active(item)).map(item => item.id);
+  queueManager.queue = queueManager.queue.filter(active);
+  return removed;
+});
+
+function forward(type, task) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('queue-event', { type, task, paused:queueManager.isPaused });
+}
+for (const name of ['task-added', 'task-started', 'task-completed', 'task-failed']) {
+  queueManager.on(name, task => forward(name, task));
+}
+queueManager.on('idle', () => {
+  forward('idle', null);
+  if (quitWhenIdle) app.quit();
+});
 
 app.whenReady().then(() => {
+  app.setName('Universal Converter');
+  app.setAppUserModelId('net.matheus.converter');
   createWindow();
-  setupQueueEventsForwarding();
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
-  });
 });
-
-app.on('window-all-closed', () => {
-  // No macOS costuma manter apps rodando, mas aqui vamos simplificar
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
-});
+app.on('window-all-closed', () => app.quit());

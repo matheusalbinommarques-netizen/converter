@@ -2,26 +2,100 @@
 // Gerencia fila de conversões, executando uma tarefa por vez.
 
 const EventEmitter = require('events');
+const fs = require('node:fs');
+const path = require('path');
+const logger = require('../infra/logger');
 
-const { convertImageWithOptions } = require('./conversionService');
-const { extractAudioAsMp3 } = require('./videoConversionService');
-const { videoToGif } = require('./gifConversionService');
-const { buildSpritesheetFromImages } = require('./spriteService');
-const { videoToSpritesheet } = require('./videoSpritesheetService');
-const { spritesheetToVideo } = require('./spritesheetToVideoService');
-const { imagesToPdf, pdfToImages } = require('./pdfConversionService');
+const { runWithStagedOutputs, validateOutputName } = require('../infra/outputService');
+
+// Só a primeira tarefa de cada tipo paga o custo de carregar seu motor.
+// O cache de módulos do Node reutiliza a implementação nas tarefas seguintes.
+const converters = new Map([
+  ['image', () => require('./conversionService').convertImageWithOptions],
+  ['image-svg', () => require('./imageVectorService').rasterToSvg],
+  ['audio-convert', () => require('./videoConversionService').convertAudioFormat],
+  ['video-mp3', () => require('./videoConversionService').extractAudioAsMp3],
+  ['video-convert', () => require('./videoConversionService').transcodeVideo],
+  ['video-gif', () => require('./gifConversionService').videoToGif],
+  ['spritesheet', () => require('./spriteService').buildSpritesheetFromImages],
+  ['video-spritesheet', () => require('./videoSpritesheetService').videoToSpritesheet],
+  ['spritesheet-video', () => require('./spritesheetToVideoService').spritesheetToVideo],
+  ['docx-pdf', () => require('./docConversionService').docxToPdf],
+  ['pdf-docx', () => require('./docConversionService').pdfToDocx],
+  ['pptx-pdf', () => require('./docConversionService').pptxToPdf],
+  ['pptx-image', () => require('./docConversionService').pptxToImages],
+  ['xlsx-pdf', () => require('./docConversionService').xlsxToPdf],
+  ['xlsx-image', () => require('./docConversionService').xlsxToImages],
+  ['image-pdf', () => require('./pdfConversionService').imagesToPdf],
+  ['pdf-image', () => require('./pdfConversionService').pdfToImages],
+]);
+
+function outputFiles(result) {
+  if (Array.isArray(result)) return result;
+  if (typeof result === 'string') return [result];
+  if (result?.videoPath) return [result.videoPath];
+  if (result?.sheetPath && result?.metaPath) return [result.sheetPath, result.metaPath];
+  throw new Error('O conversor não retornou os arquivos esperados.');
+}
+
+async function measureOutputs(files) {
+  let total = 0;
+  try {
+    // Limita a uma consulta por vez, inclusive para PDFs com muitas páginas.
+    for (const file of files) total += (await fs.promises.stat(file)).size;
+    return total;
+  } catch {
+    // A publicação já terminou. O usuário pode ter movido uma das saídas.
+    return null;
+  }
+}
+
+async function convertTask({ kind, inputPaths, options = {} }) {
+  const load = converters.get(kind);
+  if (!load) throw new Error(`Tipo de tarefa não suportado: ${kind}`);
+  if (!inputPaths?.length) throw new Error('Selecione ao menos um arquivo.');
+  const convert = load();
+
+  // Cada saída independente tem sua própria pasta, mesmo se uma integração
+  // enviar dois caminhos com o mesmo nome na mesma tarefa.
+  const grouped = kind === 'spritesheet' || kind === 'image-pdf';
+  const inputs = grouped ? [inputPaths] : inputPaths;
+  const results = [];
+  for (const input of inputs) {
+    // Em conversões por página, o nome base também vira uma pasta.
+    if (['pdf-image', 'xlsx-image', 'pptx-image'].includes(kind)) {
+      validateOutputName(path.parse(input).name);
+    }
+    const published = await runWithStagedOutputs(kind, options, async (stagedOptions) =>
+      outputFiles(await convert(input, stagedOptions))
+    );
+    results.push(...published);
+  }
+  return results;
+}
 
 class QueueManager extends EventEmitter {
   constructor() {
     super();
     this.queue = [];
     this.isProcessing = false;
+    this.isPaused = false;
+  }
+
+  setPaused(paused) {
+    const resume = this.isPaused && !paused;
+    this.isPaused = Boolean(paused);
+    if (resume && this.queue.some((task) => task.status === 'pending')) {
+      this._processNext();
+    }
+    return this.isPaused;
   }
 
   addTask(task) {
     this.queue.push(task);
+    logger.info(`[QueueManager] Adicionada id=${task.id} kind=${task.kind} entradas=${task.inputPaths.length}`);
     this.emit('task-added', task);
-    this._processNext();
+    if (!this.isPaused) this._processNext();
   }
 
   _processNext() {
@@ -29,14 +103,20 @@ class QueueManager extends EventEmitter {
 
     const next = this.queue.find((t) => t.status === 'pending');
     if (!next) {
+      logger.info('[QueueManager] Fila vazia, entrando em idle.');
       this.emit('idle');
       return;
     }
+
+    // Uma fila pausada pode ter trabalho pendente. A tarefa atual termina
+    // normalmente e as demais aguardam a retomada.
+    if (this.isPaused) return;
 
     this.isProcessing = true;
     this._runTask(next)
       .catch((err) => {
         console.error('[QueueManager] Erro inesperado ao rodar tarefa:', err);
+        logger.error(`[QueueManager] Erro inesperado id=${next.id} kind=${next.kind}`);
       })
       .finally(() => {
         this.isProcessing = false;
@@ -45,155 +125,27 @@ class QueueManager extends EventEmitter {
   }
 
   async _runTask(task) {
+    const started = performance.now();
     task.status = 'running';
+    logger.info(`[QueueManager] Iniciada id=${task.id} kind=${task.kind}`);
     this.emit('task-started', task);
 
-    const kind = task.kind;
-    const inputPaths = task.inputPaths || [];
-    const opts = task.options || {};
-
     try {
-      let resultPaths = [];
-
-      switch (kind) {
-        // ======================
-        // IMAGENS
-        // ======================
-        case 'image': {
-          for (const p of inputPaths) {
-            const out = await convertImageWithOptions(p, {
-              targetFormat: opts.targetFormat,
-              quality: opts.quality,
-              width: opts.width,
-              // outputDir é resolvido pelo próprio converter via outputService
-            });
-            resultPaths.push(out);
-          }
-          break;
-        }
-
-        // ======================
-        // VÍDEO -> ÁUDIO (MP3/WAV)
-        // ======================
-        case 'video-mp3': {
-          for (const p of inputPaths) {
-            const out = await extractAudioAsMp3(p);
-            resultPaths.push(out);
-          }
-          break;
-        }
-
-        // ======================
-        // VÍDEO -> GIF
-        // ======================
-        case 'video-gif': {
-          for (const p of inputPaths) {
-            const out = await videoToGif(p, {
-              width: opts.width,
-              fps: opts.fps,
-            });
-            resultPaths.push(out);
-          }
-          break;
-        }
-
-        // ======================
-        // SPRITESHEET (IMAGENS -> SHEET)
-        // ======================
-        case 'spritesheet': {
-          // Uma única sheet usando TODAS as imagens da task
-          const spriteResult = await buildSpritesheetFromImages(inputPaths, {
-            columns: opts.columns,
-            outputName: opts.outputName,
-            // outputDir resolvido internamente
-          });
-
-          resultPaths = [spriteResult.sheetPath, spriteResult.metaPath];
-          break;
-        }
-
-        // ======================
-        // VÍDEO -> SPRITESHEET
-        // ======================
-        case 'video-spritesheet': {
-          // Aqui esperamos um vídeo por task
-          const videoPath = inputPaths[0];
-          const spriteResult = await videoToSpritesheet(videoPath, {
-            width: opts.width,
-            columns: opts.columns,
-            frameCount: opts.frameCount,
-            outputName: opts.outputName,
-          });
-
-          resultPaths = [spriteResult.sheetPath, spriteResult.metaPath];
-          break;
-        }
-
-        // ======================
-        // SPRITESHEET -> VÍDEO
-        // ======================
-        case 'spritesheet-video': {
-          const sheetPath = inputPaths[0];
-          const videoResult = await spritesheetToVideo(sheetPath, {
-            fps: opts.fps,
-          });
-          resultPaths = [videoResult.videoPath];
-          break;
-        }
-
-        // ======================
-        // IMAGENS -> PDF
-        // ======================
-        case 'image-pdf': {
-          // Queremos um único PDF com TODAS as imagens desta task
-          const pdfPath = await imagesToPdf(inputPaths, {
-            outputDir: opts.outputDir,
-            outputName: opts.outputName,
-          });
-          resultPaths = [pdfPath];
-          break;
-        }
-
-        // ======================
-        // PDF -> IMAGENS
-        // ======================
-        case 'pdf-image': {
-          const pdfPath = inputPaths[0];
-          const images = await pdfToImages(pdfPath, {
-            imageFormat: opts.imageFormat,
-            dpi: opts.dpi,
-            quality: opts.quality,
-            outputDir: opts.outputDir,
-          });
-          resultPaths = images;
-          break;
-        }
-
-        // ======================
-        // DESCONHECIDO
-        // ======================
-        default:
-          throw new Error(`Tipo de tarefa não suportado: ${kind}`);
-      }
-
-      task.resultPaths = Array.isArray(resultPaths)
-        ? resultPaths
-        : resultPaths != null
-        ? [resultPaths]
-        : [];
+      task.resultPaths = await convertTask(task);
+      task.outputBytes = await measureOutputs(task.resultPaths);
+      task.elapsedMs = Math.round(performance.now() - started);
       task.status = 'completed';
+
+      logger.info(`[QueueManager] Concluída id=${task.id} kind=${task.kind} saídas=${task.resultPaths.length}`);
 
       this.emit('task-completed', task);
     } catch (err) {
+      task.elapsedMs = Math.round(performance.now() - started);
       task.status = 'failed';
       task.errorMessage = err.message || String(err);
 
-      console.error('[QueueManager] Task failed:', {
-        id: task.id,
-        kind: task.kind,
-        inputPaths: task.inputPaths,
-        error: task.errorMessage,
-      });
+      // O erro exibido na janela pode conter nomes e caminhos pessoais.
+      logger.error(`[QueueManager] Falha id=${task.id} kind=${task.kind} código=${err.code || err.name}`);
 
       this.emit('task-failed', task, err);
     }
@@ -202,4 +154,5 @@ class QueueManager extends EventEmitter {
 
 module.exports = {
   QueueManager,
+  supportedKinds: [...converters.keys()],
 };

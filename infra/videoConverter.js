@@ -5,34 +5,10 @@
 
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const ffmpeg = require('fluent-ffmpeg');
-const ffmpegStatic = require('ffmpeg-static');
-const ffprobeStatic = require('ffprobe-static');
-const { getOutputDirForKind } = require('./outputService');
-
-// --- Configura o binário do ffmpeg / ffprobe ---
-// ffmpeg-static às vezes exporta string, às vezes objeto.
-let ffmpegBin = ffmpegStatic;
-if (ffmpegBin && typeof ffmpegBin === 'object' && ffmpegBin.path) {
-  ffmpegBin = ffmpegBin.path;
-}
-
-if (ffmpegBin) {
-  ffmpeg.setFfmpegPath(ffmpegBin);
-} else {
-  console.warn(
-    '[videoConverter] ffmpeg-static não encontrado, usando ffmpeg do sistema (se estiver no PATH).'
-  );
-}
-
-if (ffprobeStatic && ffprobeStatic.path) {
-  ffmpeg.setFfprobePath(ffprobeStatic.path);
-} else {
-  console.warn(
-    '[videoConverter] ffprobe-static não encontrado, usando ffprobe do sistema (se estiver no PATH).'
-  );
-}
+const { resolveFfmpegPath, resolveFfprobePath } = require('./binaryPaths');
+const { getOutputDirForKind, withTemporaryDirectory, runWithStagedOutputs } = require('./outputService');
+ffmpeg.setFfprobePath(resolveFfprobePath());
 
 /**
  * Garante que o input existe.
@@ -59,85 +35,27 @@ async function ensureHasAudioStream(inputPath) {
   }
 }
 
-/**
- * Vídeo -> MP3.
- *
- * Se outputDir não for passado, usa:
- *   Downloads/Mídias convertidas/Videos e audios criados
- *
- * Para evitar problemas de caminho (acentos) com ffmpeg-static em Windows,
- * gravamos primeiro em um caminho temporário (ASCII) e depois movemos
- * o arquivo final via Node.
- */
+// A API legada também precisa preservar os resultados anteriores.
 async function convertVideoToMp3(inputPath, outputDir) {
   assertInputExists(inputPath);
   await ensureHasAudioStream(inputPath);
 
-  const finalOutputDir = outputDir || getOutputDirForKind('video-mp3');
-
-  const parsed = path.parse(inputPath);
-  const finalOutPath = path.join(finalOutputDir, `${parsed.name}.mp3`);
-
-  // Caminho temporário seguro (ASCII) em os.tmpdir()
-  const tmpDir = os.tmpdir();
-  const tmpOutPath = path.join(
-    tmpDir,
-    `converter_audio_${Date.now()}_${Math.random().toString(16).slice(2)}.mp3`
-  );
-
-  // Garante que a pasta de saída final existe
-  if (!fs.existsSync(finalOutputDir)) {
-    fs.mkdirSync(finalOutputDir, { recursive: true });
-  }
-
-  // Remove sobra antiga no tmp, se existir
-  try {
-    if (fs.existsSync(tmpOutPath)) {
-      fs.unlinkSync(tmpOutPath);
-    }
-  } catch {
-    // ignora
-  }
-
-  await new Promise((resolve, reject) => {
-    const cmd = ffmpeg(inputPath)
-      .noVideo()
-      .audioCodec('libmp3lame')
-      .audioBitrate('192k')
-      .format('mp3')
-      .output(tmpOutPath)
-      .on('error', (err) => {
-        // tenta limpar o tmp se der erro
-        try {
-          if (fs.existsSync(tmpOutPath)) {
-            fs.unlinkSync(tmpOutPath);
-          }
-        } catch {
-          /* ignore */
-        }
-        reject(
-          new Error(`Erro ao converter vídeo para MP3: ${err.message}`)
-        );
-      })
-      .on('end', () => {
-        resolve();
-      });
-
-    cmd.run();
+  const [published] = await runWithStagedOutputs('video-mp3', { outputDir }, async (staged) => {
+    const file = path.join(staged.outputDir, path.parse(inputPath).name + '.mp3');
+    await new Promise((resolve, reject) => {
+      ffmpeg(inputPath)
+        .setFfmpegPath(resolveFfmpegPath())
+        .noVideo()
+        .audioCodec('libmp3lame')
+        .audioBitrate('192k')
+        .format('mp3')
+        .on('error', (err) => reject(new Error('Erro ao converter vídeo para MP3. ' + err.message)))
+        .on('end', resolve)
+        .save(file);
+    });
+    return [file];
   });
-
-  // Move do tmp para o destino final (com acentos, etc.)
-  try {
-    if (fs.existsSync(finalOutPath)) {
-      fs.unlinkSync(finalOutPath);
-    }
-  } catch {
-    // se não conseguir apagar, vamos tentar sobrescrever mesmo assim
-  }
-
-  fs.renameSync(tmpOutPath, finalOutPath);
-
-  return finalOutPath;
+  return published;
 }
 
 /**
@@ -177,7 +95,7 @@ async function convertVideoToGif(inputPath, options = {}) {
   }
 
   await new Promise((resolve, reject) => {
-    const cmd = ffmpeg(inputPath).output(outPath);
+    const cmd = ffmpeg(inputPath).setFfmpegPath(resolveFfmpegPath()).output(outPath);
 
     if (filters.length > 0) {
       cmd.videoFilters(filters.join(','));
@@ -200,70 +118,43 @@ async function convertVideoToGif(inputPath, options = {}) {
 }
 
 /**
- * Extrai TODOS os frames de um vídeo em PNG.
- *
- * options:
- *   - width: px opcional (redimensiona mantendo proporção)
- *   - outputDir: diretório onde ficarão os frames
- *
- * Se outputDir não for passado, usa:
- *   Downloads/Mídias convertidas/Spritesheets criados/<nome>_frames
+ * O limite incide no próprio FFmpeg, antes de gravar os PNGs. Cada execução
+ * recebe seu diretório e só ele é removido depois que o consumidor terminar.
  */
-async function extractAllFramesToPngs(inputPath, options = {}) {
+async function withExtractedFrames(inputPath, options, useFrames) {
   assertInputExists(inputPath);
-
-  const { width, outputDir } = options;
-
-  const parsed = path.parse(inputPath);
-  const baseFramesDirRoot =
-    outputDir || getOutputDirForKind('video-spritesheet');
-  const framesDir = path.join(baseFramesDirRoot, `${parsed.name}_frames`);
-
-  if (!fs.existsSync(framesDir)) {
-    fs.mkdirSync(framesDir, { recursive: true });
+  const { width, outputDir, frameCount } = options;
+  if (frameCount != null && (!Number.isSafeInteger(frameCount) || frameCount < 1)) {
+    throw new Error('Informe uma quantidade inteira e positiva de quadros.');
   }
 
-  const inputMetadata = await ffprobePromise(inputPath);
-  const totalFrames = estimateTotalFrames(inputMetadata);
-  if (totalFrames) {
-    console.log(
-      `[extractAllFramesToPngs] Estimativa de frames para ${inputPath}: ~${totalFrames}`
-    );
-  }
+  const root = outputDir || getOutputDirForKind('video-spritesheet');
+  return withTemporaryDirectory(root, async (framesDir) => {
+    const pattern = path.join(framesDir, 'frame-%06d.png');
+    await new Promise((resolve, reject) => {
+      const command = ffmpeg(inputPath).setFfmpegPath(resolveFfmpegPath()).output(pattern);
+      if (Number.isFinite(width) && width > 0) {
+        command.videoFilters(`scale=${Math.max(16, Math.round(width))}:-1:flags=lanczos`);
+      }
+      if (frameCount != null) command.frames(frameCount);
+      command
+        .on('error', (err) => reject(new Error('Erro ao extrair quadros do vídeo. ' + err.message)))
+        .on('end', resolve)
+        .run();
+    });
 
-  const pattern = path.join(framesDir, 'frame-%06d.png');
+    const files = (await fs.promises.readdir(framesDir))
+      .filter((name) => /^frame-\d+\.png$/.test(name))
+      .sort()
+      .map((name) => path.join(framesDir, name));
+    if (!files.length) throw new Error('Nenhum quadro foi gerado a partir do vídeo.');
+    return useFrames(files);
+  }, options.cleanupFrames === false);
+}
 
-  await new Promise((resolve, reject) => {
-    const cmd = ffmpeg(inputPath).output(pattern);
-
-    if (width && Number.isFinite(width)) {
-      const w = Math.max(16, Math.round(width));
-      cmd.videoFilters(`scale=${w}:-1:flags=lanczos`);
-    }
-
-    cmd
-      .on('error', (err) => {
-        reject(new Error(`Erro ao extrair frames de vídeo: ${err.message}`));
-      })
-      .on('end', () => {
-        resolve();
-      })
-      .run();
-  });
-
-  // Coleta todos os frames gerados
-  const files = fs
-    .readdirSync(framesDir)
-    .filter((f) => /^frame-\d+\.png$/.test(f))
-    .sort();
-
-  const framePaths = files.map((f) => path.join(framesDir, f));
-
-  if (!framePaths.length) {
-    throw new Error('Nenhum frame PNG foi gerado a partir do vídeo.');
-  }
-
-  return framePaths;
+// A API de extração avulsa entrega os próprios PNGs ao chamador.
+async function extractAllFramesToPngs(inputPath, options = {}) {
+  return withExtractedFrames(inputPath, { ...options, cleanupFrames: false }, (files) => files);
 }
 
 /**
@@ -313,23 +204,10 @@ function extractFpsFromMeta(meta) {
   return fps && fps > 0 ? fps : null;
 }
 
-/**
- * Tenta estimar número total de frames (opcional, usado só pra debug/estatística).
- */
-function estimateTotalFrames(meta) {
-  const fps = extractFpsFromMeta(meta);
-  const duration =
-    meta.format && meta.format.duration
-      ? Number(meta.format.duration)
-      : null;
-
-  if (!fps || !duration) return null;
-  return Math.round(fps * duration);
-}
-
 module.exports = {
   convertVideoToMp3,
   convertVideoToGif,
   extractAllFramesToPngs,
+  withExtractedFrames,
   getVideoFps,
 };

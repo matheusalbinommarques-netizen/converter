@@ -1,82 +1,51 @@
-# Conversor de Arquivos Universal
+# Universal Converter
 
-> MVP Desktop – Fase 1
+Aplicativo para Windows x64 que converte arquivos no computador. São **17 operações** e **20 perfis** para imagens, áudio, vídeo, documentos e spritesheets.
 
-Aplicativo **desktop para Windows**, focado em converter arquivos de um formato para outro (imagens, documentos, áudio, vídeo, compactação etc.), começando por um conjunto pequeno de conversões e evoluindo em fases.
+**[Baixar a versão de teste para Windows x64](https://github.com/matheusalbinommarques-netizen/converter/releases/tag/v1.0.0-beta.1)** · O instalador inclui os motores de conversão e ainda não tem assinatura digital. A interface exibe a versão 1.0.0.
 
-Este repositório contém o **MVP em Electron**, com foco em:
+![Tela inicial do Universal Converter](docs/design/claro.png)
 
-- Provar o conceito de app desktop rodando.
-- Definir uma **arquitetura organizada** (core, infra, ui).
-- Começar um **backlog claro** de funcionalidades.
+[Ver tema escuro](docs/design/escuro.png) · [Comparar imagem](docs/design/comparacao.png) · [Atividade](docs/design/atividade.png) · [Guia visual e atalhos](docs/design/README.md) · [Desempenho e instalação](docs/design/desempenho.md)
 
----
+## Como usar
 
-## Arquitetura em alto nível (MVP)
+1. Arraste os arquivos para a janela ou pressione **Ctrl + O**. Para começar pelo formato, use **Ctrl + K** e procure uma operação como “GIF” ou “PDF”.
+2. Confira o perfil, a ordem dos arquivos e a pasta de saída. Em **Converter imagem**, use **Comparar** para conferir o tamanho e a aparência do resultado antes de salvar.
+3. Pressione **Ctrl + Enter**. Em **Atividade**, acompanhe a fila, abra os resultados ou repita uma conversão que falhou. **Pausar fila** conclui a tarefa atual antes de aguardar.
 
-- `main.js` – Processo principal do Electron (cria a janela, carrega a UI).
-- `preload.js` – Camada de ponte entre Electron e a interface (expor APIs seguras).
-- `index.html` – Tela inicial estática (Hello World do MVP).
+O destino automático fica em `Downloads\Mídias convertidas`, com subpastas por operação. A pasta escolhida manualmente e o histórico duram até fechar o aplicativo. Se o nome já existir, a fila numera a nova saída. A opção **Lembrar ajustes de cada operação** usa `%USERPROFILE%\.converter\config.json`.
 
-Pastas planejadas:
+## Conversões disponíveis
 
-- `core/` – Regras de negócio de conversão (pipelines, fila de jobs, presets).
-- `infra/` – Integração com bibliotecas externas (ex.: ffmpeg, libs de imagem, zip).
-- `ui/` – Interface gráfica (layouts, componentes, navegação).
-- `docs/` – Documentação de visão, arquitetura, backlog, decisões.
-- `samples/` – Arquivos de exemplo para testes manuais e automáticos.
+| Entrada | O que você pode gerar |
+| --- | --- |
+| JPG, JPEG, PNG ou WebP | WebP, JPG, PNG, SVG com o bitmap incorporado, PDF em ordem ou spritesheet com PNG e JSON |
+| MP4, MKV, AVI, MOV ou WebM | MP4, WebM, MKV, GIF, MP3 ou spritesheet com PNG e JSON |
+| MP3, WAV, OGG, FLAC, AAC, M4A ou WMA | MP3, WAV, FLAC, OGG, AAC ou M4A |
+| PDF | Uma imagem por página ou DOCX, com possíveis diferenças de layout e sem OCR |
+| DOCX, PPTX ou XLSX | PDF. Para apresentações e planilhas, também há uma imagem por página exportada |
+| Spritesheet PNG ou WebP | MP4. Mantenha o JSON ao lado da folha para recuperar a grade e a velocidade originais |
 
----
+## Ambiente de desenvolvimento
 
-## Como rodar o projeto
+Use Windows x64, Node.js 24 e npm. O ambiente local tem componentes externos em `bin/win`, alguns ainda fora do Git. Um clone sem esses arquivos não reproduz todas as operações. Para PDF, confira `gs/gswin64c.exe` e `gs/gsdll64.dll`. Para documentos, confira a árvore `lo/App/libreoffice`. Os testes podem usar o FFmpeg de `bin/win/ffmpeg` ou os pacotes de desenvolvimento do npm.
 
-Pré-requisitos:
-
-- Node.js instalado (versão LTS).
-- npm instalado (vem junto com o Node).
-
-Comandos principais:
-
-```bash
-# instalar dependências
-npm install
-
-# rodar o app desktop
+```powershell
+npm ci
 npm start
+npm test
+npm run test:ui
+```
 
+`npm run dist:dir` gera o aplicativo sem instalador. `npm run dist` gera também o instalador NSIS em `dist/novo-visual`. A preparação baixa uma vez a distribuição compartilhada de FFmpeg e FFprobe, verifica o SHA-256 e reutiliza o arquivo em cache. Para conferir os recursos empacotados após a compilação, execute `npm run test:ui -- --bundle`. Os testes de interface usam um perfil descartável e substituem a escolha nativa de arquivos e pastas.
 
-## Configuração do usuário & Presets
+Para repetir a conferência de tamanho, fontes, motores e integridade do instalador, use `node scripts/check-build.cjs --installer`. Depois de `npm run dist:dir`, use `node scripts/check-build.cjs` sem a opção de instalador.
 
-O app salva preferências simples do usuário em um arquivo JSON:
+## Estrutura do projeto
 
-- **Windows**: `C:\Users\<seu-usuario>\.converter\config.json`
-
-Atualmente são persistidos:
-
-- Pasta padrão de saída:
-  - `outputDirMode`: `"same-as-input"` ou `"custom"`.
-  - `customOutputDir`: caminho da pasta, quando o modo é `custom`.
-- Último preset usado:
-  - `lastPreset`: objeto com `{ kind, options }`, onde:
-    - `kind` é o tipo de conversão (`image`, `video-gif`, `spritesheet`, etc.).
-    - `options` são as opções da UI (largura, qualidade, fps, nome de sheet etc.).
-  - `lastPresetUpdatedAt`: data/hora em ISO string.
-
-### Como funciona na prática
-
-- Sempre que você enfileira tarefas (`Adicionar arquivos`), o app:
-  - Lê o tipo de conversão atual (`kind`).
-  - Lê as opções da UI.
-  - Salva como **último preset** para aquele tipo.
-- Quando o app abre (ou você muda o tipo no dropdown), a tela:
-  - Chama o backend para buscar o último preset para aquele tipo.
-  - Preenche apenas os campos que existirem no preset.
-  - Mantém os valores padrão para os demais.
-
-### Como limpar presets
-
-Se quiser “resetar” todas as preferências, basta:
-
-1. Fechar o app.
-2. Apagar o arquivo `config.json` em `C:\Users\<seu-usuario>\.converter\`.
-3. Abrir o app novamente – ele recriará o arquivo com valores default.
+- `main.js` gerencia a janela, o acesso a arquivos e a fila. `preload.js` expõe as operações permitidas à interface.
+- `index.html` e `ui/` contêm a interface local, incluindo fontes, ícones e o catálogo.
+- `core/` orquestra as conversões. `infra/` resolve os motores, cria os arquivos temporários e preserva resultados anteriores.
+- `tests/` cobre configurações, fila, saídas, formatos e fluxos da janela.
+- A [auditoria 360](docs/auditoria-360/index.html) retrata o ponto de partida, anterior à reformulação.

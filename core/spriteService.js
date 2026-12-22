@@ -1,8 +1,7 @@
 // core/spriteService.js
-const fs = require('fs');
 const path = require('path');
 const { generateSpritesheet } = require('../infra/spritesheetGenerator');
-const { getOutputDirForKind } = require('../infra/outputService');
+const { resolveOutputDir } = require('../infra/outputService');
 
 /**
  * Regras de negócio para geração de spritesheet (a partir de imagens).
@@ -16,20 +15,10 @@ async function buildSpritesheetFromImages(imagePaths, options = {}) {
   }
 
   const resolvedPaths = imagePaths.map((p) => path.resolve(p));
-  const existing = resolvedPaths.filter((p) => fs.existsSync(p));
-
-  if (existing.length === 0) {
-    throw new Error('Nenhuma das imagens fornecidas existe.');
-  }
-
-  const finalOutputDir = options.outputDir || getOutputDirForKind('spritesheet');
-
-  const result = await generateSpritesheet(existing, {
+  return generateSpritesheet(resolvedPaths, {
     ...options,
-    outputDir: finalOutputDir,
+    outputDir: resolveOutputDir('spritesheet', options.outputDir),
   });
-
-  return result;
 }
 
 module.exports = {

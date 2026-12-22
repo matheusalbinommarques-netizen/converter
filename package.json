@@ -1,11 +1,15 @@
 {
   "name": "converter",
   "version": "1.0.0",
-  "description": "MVP do Conversor de Arquivos Universal (app desktop)",
+  "description": "Universal Converter para Windows · Conversão local de imagens, vídeo, áudio e documentos",
   "main": "main.js",
   "scripts": {
-    "start": "npx electron .",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "electron .",
+    "prepare:media": "node scripts/prepare-media.cjs",
+    "dist": "npm run prepare:media && electron-builder --win --x64 --publish never",
+    "dist:dir": "npm run prepare:media && electron-builder --win --x64 --dir --publish never",
+    "test": "node --test tests/*.test.js",
+    "test:ui": "electron tests/electron-smoke.cjs",
     "test-convert-image": "node samples/test-image-conversion.js",
     "test-convert-image-adv": "node samples/test-image-conversion-advanced.js",
     "test-convert-video": "node samples/test-video-conversion.js",
@@ -14,7 +18,6 @@
     "test-queue": "node samples/test-queue.js",
     "test-config": "node samples/test-config.js",
     "test-mvp": "node samples/test-mvp-conversions.js",
-
     "dev:css": "tailwindcss -i ./styles/input.css -o ./styles/tailwind.css --watch",
     "build:css": "tailwindcss -i ./styles/input.css -o ./styles/tailwind.css --minify"
   },
@@ -31,20 +34,82 @@
   },
   "homepage": "https://github.com/matheusalbinommarques-netizen/converter#readme",
   "dependencies": {
-    "ffmpeg-static": "^5.3.0",
-    "ffprobe-static": "^3.1.0",
     "fluent-ffmpeg": "^2.1.3",
     "pdf-lib": "^1.17.1",
-    "pdf-poppler": "^0.2.3",
-    "pdf2pic": "^3.2.0",
-    "pdfkit": "^0.17.2",
     "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.0.0",
     "autoprefixer": "^10.4.22",
     "electron": "^39.2.4",
+    "electron-builder": "^26.0.12",
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0",
+    "pdf-poppler": "^0.2.3",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.1.17"
+  },
+  "build": {
+    "appId": "net.matheus.converter",
+    "productName": "Universal Converter",
+
+    "asar": true,
+    "asarUnpack": ["node_modules/@img/**/*", "node_modules/sharp/**/*"],
+    "electronLanguages": ["pt-BR", "en-US"],
+
+    "files": [
+      "index.html",
+      "main.js",
+      "preload.js",
+      "ui/**/*",
+      "core/**/*",
+      "infra/**/*",
+      "!infra/pdfConverter.js",
+      "logo/converter.*",
+      "!node_modules/.cache/**",
+      "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "bin/win/lo/App/libreoffice",
+        "to": "bin/win/lo/App/libreoffice",
+        "filter": [
+          "**/*", "!*.msi", "!help/**", "!share/gallery/**",
+          "!share/config/images_*.zip", "share/config/images_colibre.zip",
+          "!share/extensions/{wiki-publisher,nlpsolver}/**",
+          "!share/extensions/dict-*/th_*.{dat,idx}",
+          "!program/resource/{ar,de,en_ZA,es,fr,it,ja,ko,ru,zh_CN,zh_TW}/**",
+          "!share/registry/Langpack-{ar,de,en-ZA,es,fr,it,ja,ko,ru,zh-CN,zh-TW}.xcd",
+          "!share/registry/res/{fcfg_langpack,registry}_{ar,de,en-ZA,es,fr,it,ja,ko,ru,zh-CN,zh-TW}.xcd"
+        ]
+      },
+      {
+        "from": "bin/win/gs",
+        "to": "bin/win/gs",
+        "filter": ["gswin64c.exe", "gsdll64.dll", "LICENSE*", "COPYING*"]
+      },
+      {
+        "from": "build/runtime/ffmpeg",
+        "to": "bin/win/ffmpeg",
+        "filter": ["ffmpeg.exe", "ffprobe.exe", "*.dll", "LICENSE", "README.txt"]
+      }
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist/novo-visual"
+    },
+    "win": {
+      "target": ["nsis"],
+      "icon": "logo/converter.ico",
+      "artifactName": "UniversalConverter-Setup-${version}-x64.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "differentialPackage": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

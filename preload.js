@@ -1,59 +1,37 @@
-// preload.js
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-console.log('Preload carregado - API exposta em window.api');
-
+const invoke = channel => value => ipcRenderer.invoke(channel, value);
+let onFiles;
 contextBridge.exposeInMainWorld('api', {
-  // Abre o seletor de arquivos (já tratado no main pelo canal "choose-files")
-  chooseFiles: (kind) => ipcRenderer.invoke('choose-files', { kind }),
-
-  // Enfileira tarefas na QueueManager
-  enqueueTasks: (payload) => ipcRenderer.invoke('enqueue-tasks', payload),
-
-  // Escuta eventos da fila
-  onQueueEvent: (callback) => {
-    ipcRenderer.on('queue-event', (_event, data) => {
-      callback(data);
-    });
+  chooseFiles: invoke('choose-files'),
+  pickOutput: invoke('pick-output'),
+  preview: invoke('file-preview'),
+  compare: invoke('compare-image'),
+  setPaused: invoke('set-paused'),
+  getSession: invoke('get-session'),
+  getLastPreset: invoke('config-get-last-preset'),
+  enqueueTasks: invoke('enqueue-tasks'),
+  openInFolder: invoke('open-in-folder'),
+  cancelPending: invoke('cancel-pending'),
+  clearFinished: invoke('clear-finished'),
+  setTheme: invoke('set-theme'),
+  onFiles: callback => { onFiles = callback; },
+  onQueueEvent: callback => {
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('queue-event', listener);
+    return () => ipcRenderer.removeListener('queue-event', listener);
   },
-
-  // 🔧 CORRIGIDO: envia apenas a string do caminho, como era no código original
-  openInFolder: (fullPath) => ipcRenderer.invoke('open-in-folder', fullPath),
-
-  // Presets de configuração
-  getLastPreset: (kind) =>
-    ipcRenderer.invoke('config-get-last-preset', { kind }),
-  rememberLastPreset: (kind, options) =>
-    ipcRenderer.invoke('config-remember-last-preset', { kind, options }),
 });
 
-// ---------- Drag & drop nativo (Electron 32+) ----------
-
-// Evita navegação indesejada
-window.addEventListener('dragover', (event) => {
+window.addEventListener('dragover', event => event.preventDefault());
+window.addEventListener('drop', async event => {
   event.preventDefault();
-});
-
-window.addEventListener('drop', (event) => {
-  event.preventDefault();
-
-  const files = event.dataTransfer?.files;
-  const paths = [];
-
-  if (files && files.length) {
-    for (const file of files) {
-      try {
-        // API nova do Electron para pegar o caminho real do File
-        const p = webUtils.getPathForFile(file);
-        if (p) paths.push(p);
-      } catch (err) {
-        console.error('[preload] webUtils.getPathForFile falhou:', err);
-      }
-    }
+  if (!event.isTrusted || !onFiles) return;
+  const paths = Array.from(event.dataTransfer?.files || [], file => webUtils.getPathForFile(file)).filter(Boolean);
+  if (!paths.length) return;
+  try {
+    onFiles(await ipcRenderer.invoke('files-dropped', paths));
+  } catch {
+    onFiles(paths.map(path => ({ path, size: null })));
   }
-
-  // Entrega os caminhos para o renderer (index.html)
-  window.dispatchEvent(
-    new CustomEvent('native-files-dropped', { detail: paths })
-  );
 });
