@@ -51,6 +51,34 @@ test('presets por operação migram o formato antigo e descartam a pasta da tare
   assert.equal(saved.lastPresets['video-gif'].fps, 24);
 });
 
+test('JPG compõe a transparência sobre branco ou a cor escolhida sem alterar PNG e WebP', async t => {
+  const root = temporaryFolder(t);
+  const outputDir = path.join(root, 'resultado');
+  const input = path.join(root, 'marca.png');
+  const { optionsFor } = require('../ui/catalog');
+  await sharp({ create: { width: 64, height: 64, channels: 4, background: '#00000000' } })
+    .composite([{ input: { create: { width: 32, height: 32, channels: 3, background: 'black' } } }])
+    .png().toFile(input);
+  assert.throws(() => optionsFor('image', { targetFormat: 'jpg', background: 'xxx' }), /cor/);
+  for (const background of [undefined, '#00ff00']) {
+    const options = optionsFor('image', { targetFormat: 'jpg', ...(background && { background }) });
+    const jpg = await convertImageWithOptions(input, { ...options, outputDir });
+    const pixels = await sharp(jpg).raw().toBuffer();
+    assert.ok(pixels[1] > 245);
+    assert.ok(background ? pixels[0] < 10 && pixels[2] < 10 : pixels[0] > 245 && pixels[2] > 245);
+    const center = (32 * 64 + 32) * 3;
+    assert.ok(pixels.subarray(center, center + 3).every(n => n < 10));
+  }
+  for (const targetFormat of ['png', 'webp']) {
+    const options = optionsFor('image', { targetFormat, background: '#ff0000' });
+    assert.equal(options.background, undefined);
+    const file = await convertImageWithOptions(input, { ...options, outputDir });
+    const alpha = await sharp(file).extractChannel('alpha').raw().toBuffer();
+    assert.equal(alpha[0], 0);
+    assert.equal(alpha[32 * 64 + 32], 255);
+  }
+});
+
 test('PNG com qualidade 100 conserva todos os pixels de um gradiente de 4.096 cores', async (t) => {
   const root = temporaryFolder(t);
   const input = path.join(root, 'cores.png');
@@ -152,4 +180,28 @@ test('sem FFmpeg global, áudio, vídeo e GIF respeitam a pasta da tarefa e a es
   assert.equal(video[0].height, 64);
   assert.equal(streams(gif)[0].codec_name, 'gif');
   await assert.rejects(transcodeVideo(input, { width: 111, outputDir }), /pares/);
+});
+
+test('perfis persistem sem entradas, migram, toleram erros e permitem edição e exclusão', t=>{
+  const root = temporaryFolder(t);
+  const key = require.resolve('../core/configService');
+  delete require.cache[key];
+  const config = require(key);
+  assert.ok(config.CONFIG_FILE.startsWith(root));
+  fs.mkdirSync(config.CONFIG_DIR);
+  fs.writeFileSync(config.CONFIG_FILE,'{');
+  t.mock.method(console,'warn',()=>{});
+  assert.deepEqual(config.loadConfig().profiles,[]);
+  const [saved] = config.changeProfile({action:'save',value:{name:'Fotos para meu site',pinned:true,
+    kind:'image',options:{width:1920,quality:85,targetFormat:'webp',inputPaths:['foto.png'],outputDir:'privado'}}});
+  assert.deepEqual(saved.options,{width:1920,quality:85,targetFormat:'webp'});
+  delete require.cache[key];
+  const reloaded = require(key);
+  assert.deepEqual(reloaded.loadConfig().profiles,[saved]);
+  const [edited] = reloaded.changeProfile({action:'save',value:{...saved,name:'Outra',pinned:false}});
+  assert.equal(edited.name,'Outra');
+  assert.equal(edited.pinned,false);
+  assert.deepEqual(reloaded.changeProfile({action:'delete',value:edited}),[]);
+  t.mock.method(fs,'writeFileSync',()=>{throw Object.assign(new Error('bloqueado'),{code:'EACCES'});});
+  assert.equal(reloaded.rememberLastPreset('image',{width:400}),null);
 });

@@ -9,7 +9,7 @@ const kinds = Object.keys(modes);
 const pages = ['pdf-image', 'pptx-image', 'xlsx-image'];
 const field = (kind, key) => modes[kind].fields.find(f => f.key === key);
 
-test('o catálogo e a fila oferecem as mesmas 17 operações', t => {
+test('o catálogo e a fila oferecem as mesmas 26 operações', t => {
   // Isola o logger da fila e a alteração de PATH do serviço de PDF.
   const logger = require.resolve('../infra/logger');
   const queue = require.resolve('../core/queueManager');
@@ -24,20 +24,21 @@ test('o catálogo e a fila oferecem as mesmas 17 operações', t => {
   });
   require.cache[logger] = { exports: {} };
   const { supportedKinds } = require('../core/queueManager');
-  assert.equal(kinds.length, 17);
+  assert.equal(kinds.length, 26);
   assert.deepEqual(new Set(supportedKinds), new Set(kinds));
-  assert.deepEqual(kinds.filter(grouped).sort(), ['image-pdf', 'spritesheet']);
+  assert.deepEqual(kinds.filter(grouped).sort(), ['atlas', 'image-pdf', 'pdf-organize', 'spritesheet']);
   assert.deepEqual(new Set(kinds.map(k => modes[k].group)), new Set(Object.keys(categories)));
 });
 
 test('cada extensão do seletor leva apenas às operações compatíveis', () => {
-  const photos = ['image', 'image-svg', 'image-pdf', 'spritesheet'];
+  const photos = ['image', 'image-svg', 'image-pdf', 'spritesheet','pixel-art','atlas','icons','trace'];
   const inputs = [
     [['png', 'webp'], [...photos, 'spritesheet-video']],
     [['jpg', 'jpeg'], photos],
     [['mp4', 'mov', 'avi', 'webm', 'mkv'], ['video-gif', 'video-mp3', 'video-convert', 'video-spritesheet']],
     [['wav', 'ogg', 'mp3', 'flac', 'aac', 'm4a', 'wma'], ['audio-convert']],
-    [['pdf'], ['pdf-docx', 'pdf-image']],
+    [['gif'],['gif-sheet','gif-frames']],
+    [['pdf'], ['ocr','pdf-docx', 'pdf-image', 'pdf-compress', 'pdf-organize']],
     [['docx'], ['docx-pdf']],
     [['pptx'], ['pptx-image', 'pptx-pdf']],
     [['xlsx'], ['xlsx-image', 'xlsx-pdf']],
@@ -83,7 +84,7 @@ test('os perfis e valores iniciais podem ser validados novamente no processo pri
       assert.deepEqual(defaults(kind), initial, kind);
     }
   }
-  assert.equal(count, 20);
+  assert.equal(count, 22);
   const hd = modes['video-gif'].presets.find(([, values]) => values.width === 720);
   assert.deepEqual(optionsFor('video-gif', hd[1]), { width: 720, fps: 15 });
 });
@@ -172,4 +173,30 @@ test('os dois tipos de spritesheet rejeitam caminhos e nomes reservados no Windo
       assert.throws(() => optionsFor(kind, { outputName }), /nome/i);
     }
   }
+});
+
+test('cada operação declara executor, destino e campos válidos em todos os perfis', () => {
+  for (const [kind,mode] of Object.entries(modes)) {
+    assert.equal(typeof mode.load(), 'function', kind);
+    assert.ok(mode.engine && mode.folder && mode.output && mode.inputs.length);
+    const keys = new Set(mode.fields.map(f=>f.key));
+    assert.equal(keys.size, mode.fields.length);
+    for (const field of mode.fields) if (field.formatKey) assert.ok(keys.has(field.formatKey));
+    for (const [,options] of mode.presets) for (const key of Object.keys(options)) assert.ok(keys.has(key),kind+' '+key);
+  }
+});
+
+test('contratos TypeScript acompanham as operações e os canais reais do aplicativo',()=>{
+  const ts=require('typescript');
+  const fs=require('node:fs');
+  const path=require('node:path');
+  const read=file=>fs.readFileSync(path.resolve(__dirname,'..',file),'utf8');
+  const source=ts.createSourceFile('converter.ts',read('contracts/converter.ts'),ts.ScriptTarget.Latest,true);
+  const fields=name=>source.statements.find(n=>ts.isInterfaceDeclaration(n)&&n.name.text===name)
+    .members.map(m=>m.name.text).sort();
+  assert.deepEqual(fields('Options'),[...kinds].sort());
+  const handlers=[...read('main.js').matchAll(/handle\('([^']+)'/g)].map(m=>m[1]);
+  const calls=[...read('preload.js').matchAll(/invoke\('([^']+)'/g)].map(m=>m[1]);
+  assert.deepEqual(handlers.sort(),calls.sort());
+  assert.deepEqual(fields('Channels'),calls.filter(key=>!['files-dropped','explorer-ready'].includes(key)));
 });

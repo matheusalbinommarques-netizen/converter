@@ -151,7 +151,7 @@ test('LibreOffice com código zero e sem saída não move arquivo vizinho nem re
   fs.writeFileSync(sibling, 'vizinho');
   t.mock.method(os, 'tmpdir', () => home);
   // O motor é simulado. O serviço de conversão e o sistema de arquivos são reais.
-  const childProcess = require('node:child_process');
+  const runner = require('../infra/processRunner');
   const key = require.resolve('../core/docConversionService');
   const cached = require.cache[key];
   delete require.cache[key];
@@ -159,11 +159,7 @@ test('LibreOffice com código zero e sem saída não move arquivo vizinho nem re
     if (cached) require.cache[key] = cached;
     else delete require.cache[key];
   });
-  const original = childProcess.execFile;
-  t.after(() => { childProcess.execFile = original; });
-  childProcess.execFile = t.mock.fn((exe, args, options, done) => {
-    done(null, '', 'Error: source file could not be loaded');
-  });
+  t.mock.method(runner, 'runProcess', async () => 'Error: source file could not be loaded');
   const { docxToPdf } = require('../core/docConversionService');
   await assert.rejects(docxToPdf(input, { outputDir }), /não gerou/);
   assert.equal(fs.readFileSync(sibling, 'utf8'), 'vizinho');
@@ -211,3 +207,27 @@ test('limite de quadros e FPS funcionam nos dois sentidos sem tocar nas pastas a
   for (const dir of old) assert.equal(fs.readFileSync(path.join(dir, 'controle.txt'), 'utf8'), 'anterior');
   assert.equal(fs.readdirSync(outputDir).some((item) => item.startsWith('.uc-')), false);
 });
+
+for (const code of ['EACCES','ENOSPC']) {
+  test('falha simulada de publicação ' + code + ' desfaz o par incompleto e permite repetir', async t => {
+    const outputDir = scratch(t);
+    const original = fs.promises.link;
+    const old = path.join(outputDir,'prévia 藍.png');
+    fs.writeFileSync(old,'anterior');
+    t.mock.method(fs.promises,'link',async (source,target)=>{
+      if (target.endsWith('.json')) throw Object.assign(new Error(code),{code});
+      return original(source,target);
+    });
+    const publish = () => runWithStagedOutputs('spritesheet',{outputDir}, async staged => {
+      const files = ['png','json'].map(ext=>path.join(staged.outputDir,'prévia 藍.' + ext));
+      for (const file of files) fs.writeFileSync(file,'novo');
+      return files;
+    });
+    await assert.rejects(publish,{code});
+    assert.deepEqual(fs.readdirSync(outputDir),[path.basename(old)]);
+    assert.equal(fs.readFileSync(old,'utf8'),'anterior');
+    fs.promises.link.mock.restore();
+    assert.equal((await publish()).length,2);
+    assert.equal(fs.readFileSync(old,'utf8'),'anterior');
+  });
+}
