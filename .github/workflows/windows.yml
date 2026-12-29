@@ -39,7 +39,40 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - name: Montar a distribuição de teste sem publicação
+      - name: Montar e verificar o instalador público e o preparo offline
+        run: |
+          npm run dist:public
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run verify:public
+      - name: Montar a distribuição Full de teste sem publicação
         run: npm run dist
       - name: Verificar instalador, ASAR, interface e todos os motores
         run: npm run verify:dist
+      - name: Conferir versão e ausência de assinatura da beta pública
+        id: beta
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$') { exit 0 }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag divergente' }
+          $file = "UniversalConverter-Setup-$version-x64.exe"
+          foreach ($path in @('dist/public/win-unpacked/Universal Converter.exe', "dist/public/$file")) {
+            $info = (Get-Item -LiteralPath $path).VersionInfo
+            if ($info.ProductName -ne 'Universal Converter' -or $info.FileVersion -ne $version -or $info.ProductVersion -ne $version) { throw "Metadados divergentes em $path" }
+            if ((Get-AuthenticodeSignature -LiteralPath $path).Status -ne 'NotSigned') { throw "Assinatura inesperada em $path" }
+          }
+          $hash = (Get-FileHash -LiteralPath "dist/public/$file" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $file" | Set-Content -Encoding ascii -LiteralPath dist/public/SHA256SUMS.txt
+          "file=$file" >> $env:GITHUB_OUTPUT
+          Write-Output "Beta verificada $version · NotSigned · SHA-256 $hash"
+      - name: Guardar apenas o instalador experimental e o SHA-256
+        if: steps.beta.outputs.file != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: beta-publica-windows-x64
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: |
+            dist/public/${{ steps.beta.outputs.file }}
+            dist/public/SHA256SUMS.txt

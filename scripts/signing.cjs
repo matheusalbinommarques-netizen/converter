@@ -64,6 +64,12 @@ async function manifest(folder){
   fs.writeFileSync(path.join(folder,'SHA256SUMS.txt'),await digest(file)+'  '+setupName+'\n');
 }
 async function main(step){
+  if(step==='unsigned'){
+    const folder=path.join(root,'dist','public');
+    prepare(folder);
+    pack(folder);
+    return;
+  }
   if(step==='prepare') return prepare(dir);
   if(step==='package'){
     fs.copyFileSync(path.join(dir,'signed-app',appName),path.join(dir,'win-unpacked',appName));

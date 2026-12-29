@@ -29,7 +29,7 @@
     "verify:dist": "node scripts/check-build.cjs --installer && npm run test:ui -- --bundle && npm run test:bundle",
     "pretest": "node scripts/prepare-gs.cjs",
     "prestart": "node scripts/prepare-gs.cjs",
-    "dist:public": "electron-builder --config scripts/public-build.cjs --win --x64 --publish never",
+    "dist:public": "node scripts/signing.cjs unsigned",
     "prepare:offline": "node scripts/offline.cjs",
     "verify:public": "node scripts/check-public.cjs"
   },
