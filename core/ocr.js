@@ -4,12 +4,11 @@ const path=require('node:path');
 const {promisify}=require('node:util');
 const gunzip=promisify(require('node:zlib').gunzip);
 const {runProcess}=require('../infra/processRunner');
-const {BIN_ROOT}=require('../infra/binaryPaths');
+const {BIN_ROOT,GHOSTSCRIPT_EXE:gs}=require('../infra/binaryPaths');
 const {withTemporaryDirectory}=require('../infra/outputService');
 const model=process.resourcesPath && !process.defaultApp
   ? path.join(BIN_ROOT,'ocr','por.traineddata.gz')
   : require.resolve('@tesseract.js-data/por/4.0.0_best_int/por.traineddata.gz');
-const gs=path.join(BIN_ROOT,'gs','gswin64c.exe');
 async function recognize(file,{outputDir,dpi=200}){
   const out=path.join(outputDir,path.parse(file).name+'_pesquisavel.pdf');
   return withTemporaryDirectory(outputDir,async dir=>{

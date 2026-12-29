@@ -2,7 +2,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const { BIN_ROOT } = require('../infra/binaryPaths');
+const { GHOSTSCRIPT_EXE } = require('../infra/binaryPaths');
 const { withTemporaryDirectory } = require('../infra/outputService');
 const { runProcess,checkpoint } = require('../infra/processRunner');
 const { PDFDocument } = require('pdf-lib');
@@ -44,7 +44,7 @@ async function compress(file,{outputDir,targetKB}){
     for(const key of Object.keys(env)) if(/^GS_/i.test(key)) delete env[key];
     for(const preset of ['ebook','screen']){
       checkpoint();
-      await runProcess(path.join(BIN_ROOT,'gs','gswin64c.exe'),['-q','-dSAFER','-dBATCH','-dNOPAUSE',
+      await runProcess(GHOSTSCRIPT_EXE,['-q','-dSAFER','-dBATCH','-dNOPAUSE',
         '-dPDFSTOPONERROR','-sDEVICE=pdfwrite','-dPDFSETTINGS=/'+preset,'-dAutoRotatePages=/None',
         '-dDetectDuplicateImages=true','-sOutputFile=leve.pdf','-f',path.resolve(file)],
         {cwd:dir,env,stage:'Reduzindo imagens do PDF'});

@@ -2,7 +2,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const sharp = require('sharp');
-const { BIN_ROOT } = require('../infra/binaryPaths');
+const { GHOSTSCRIPT_EXE } = require('../infra/binaryPaths');
 const {
   runWithStagedOutputs,
   withTemporaryDirectory,
@@ -10,7 +10,7 @@ const {
 } = require('../infra/outputService');
 
 const runner = require('../infra/processRunner');
-const ghostscript = path.join(BIN_ROOT, 'gs', 'gswin64c.exe');
+const ghostscript = GHOSTSCRIPT_EXE;
 
 async function imagesToPdf(imagePaths, options = {}) {
   if (!Array.isArray(imagePaths) || !imagePaths.length) {

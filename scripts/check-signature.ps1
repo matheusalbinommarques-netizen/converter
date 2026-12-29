@@ -1,8 +1,10 @@
 # O certificado privado fica no ambiente de assinatura.
+param([switch]$PublicBuild)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $package = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json
 $dist = Join-Path $root $package.build.directories.output
+if ($PublicBuild) { $dist = Join-Path $root 'dist/public' }
 $appName = $package.build.productName + '.exe'
 $installer = $package.build.win.artifactName.Replace('${version}', $package.version)
 $application = Join-Path (Join-Path $dist 'win-unpacked') $appName

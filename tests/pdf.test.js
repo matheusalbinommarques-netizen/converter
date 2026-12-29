@@ -6,7 +6,7 @@ const path = require('node:path');
 const { PDFDocument } = require('pdf-lib');
 const sharp = require('sharp');
 const { imagesToPdf, pdfToImages } = require('../core/pdfConversionService');
-const { BIN_ROOT } = require('../infra/binaryPaths');
+const { GHOSTSCRIPT_EXE } = require('../infra/binaryPaths');
 
 function temporaryFolder(t) {
   const parent = path.resolve(os.tmpdir());
@@ -59,7 +59,7 @@ test('entrada inválida não publica páginas nem altera um resultado anterior',
 });
 
 test('Ghostscript portátil gera todas as páginas em ordem, com DPI e transparência', {
-  skip: process.platform !== 'win32' || !fs.existsSync(path.join(BIN_ROOT, 'gs', 'gswin64c.exe'))
+  skip: process.platform !== 'win32' || !fs.existsSync(GHOSTSCRIPT_EXE)
     ? 'Requer o Ghostscript portátil do pacote Windows' : false,
 }, async (t) => {
   const outputDir = temporaryFolder(t);

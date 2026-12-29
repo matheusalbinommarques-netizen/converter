@@ -131,7 +131,7 @@ test('miniaturas, combinação, ordem, intervalo, PDF digital e digitalizado',as
     assert(fs.statSync(out.file).size<originals[i].length);
     assert.deepEqual(await pages(out.file),await pages(file));
     if(!i){
-      const text=execFileSync(path.join(require('../infra/binaryPaths').BIN_ROOT,'gs','gswin64c.exe'),['-q','-dSAFER','-dBATCH','-dNOPAUSE','-sDEVICE=txtwrite','-sOutputFile=-','-f',out.file],{windowsHide:true,encoding:'utf8'});
+      const text=execFileSync(require('../infra/binaryPaths').GHOSTSCRIPT_EXE,['-q','-dSAFER','-dBATCH','-dNOPAUSE','-sDEVICE=txtwrite','-sOutputFile=-','-f',out.file],{windowsHide:true,encoding:'utf8'});
       assert.match(text,/Texto pesquisavel/);
     }
     assert.deepEqual(fs.readFileSync(file),originals[i]);

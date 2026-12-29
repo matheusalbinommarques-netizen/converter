@@ -416,13 +416,20 @@ app.on('second-instance',(_,args)=>{
   mainWindow?.focus();
   collectLaunch(args);
 });
-app.whenReady().then(() => {
+let preparing=false;
+app.whenReady().then(async () => {
   collectLaunch(process.argv);
   app.setName('Universal Converter');
   app.setAppUserModelId('net.matheus.converter');
-  createWindow();
-  setTimeout(autoUpdate,6000).unref();
-  setInterval(autoUpdate,86400000).unref();
-});
+  const open=()=>{
+    createWindow();
+    preparing=false;
+    setTimeout(autoUpdate,6000).unref();
+    setInterval(autoUpdate,86400000).unref();
+  };
+  if(!app.isPackaged || !require('./package.json').acquireEngines) return open();
+  preparing=true;
+  await require('./infra/firstRun')(open);
+}).catch(error=>{dialog.showErrorBox('Erro ao iniciar',error.message);app.quit();});
+app.on('window-all-closed', () => {if(!preparing) app.quit();});
 }
-app.on('window-all-closed', () => app.quit());

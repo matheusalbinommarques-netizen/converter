@@ -3,24 +3,29 @@
     "version": "26.2.7",
     "url": "https://download.documentfoundation.org/libreoffice/stable/26.2.7/win/x86_64/LibreOffice_26.2.7_Win_x86-64.msi",
     "sha256": "480fecf759fc6393bd614fbf43753eb95a8198fc1a065d41b727e3b664cd1e59",
-    "license": "MPL-2.0 e componentes com termos próprios"
+    "license": "MPL-2.0 e componentes com termos próprios",
+    "sourceUrl": "https://download.documentfoundation.org/libreoffice/src/26.2.7/"
   },
   "ffmpeg": {
     "version": "9.1",
     "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build-shared.7z",
     "sha256": "6bc6f09cd4379ed914489728044c1e0115861a9d47f7a1c07d71b8bec02708d7",
-    "license": "GPL-3.0"
+    "license": "GPL-3.0",
+    "sourceUrl": "https://github.com/FFmpeg/FFmpeg/commit/74e4393595"
   },
   "ghostscript": {
     "version": "10.06.0",
-    "source": "bin/win/gs",
+    "source": "build/runtime/gs",
     "files": {
       "gswin64c.exe": "4a05b30cf28973cd0883c0d526379372f8d49a6aeddd2de2ca34bd889d27a08e",
       "gsdll64.dll": "2e6ce65a6a664f37ef44984f57d7771c05102d6061dad6e6b84980151f68e334"
     },
     "release": "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/tag/gs10060",
     "sourceArchiveSha256": "64352648c2c081c8a9fb1a12dc1965e01ead7c57f58b72d1b54f6ef1cef3c561",
-    "license": "AGPL-3.0 / comercial"
+    "license": "AGPL-3.0-or-later",
+    "url": "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs10060/gs10060w64.exe",
+    "sha256": "8d552205c0fe87a16bac2f377c8a1b090cfcbc610db7c281bd6a646b39c9c468",
+    "sourceUrl": "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/gs10060/ghostscript-10.06.0.tar.xz"
   },
   "ocr": {
     "version": "1.0.0",
@@ -28,5 +33,25 @@
     "url": "https://github.com/naptha/tessdata",
     "sha256": "dacebc1386ddaaf8389f81094236cca0d690897cde693d48cbdaa881c86e2b4c",
     "license": "Modelo Tessdata Best (Apache-2.0), pacote npm (MIT)"
+  },
+  "extractor": {
+    "version": "26.06",
+    "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.msi",
+    "sha256": "6dc822569e777d9a3ecd5ffcbc22b55600af87e6c5d9810a64e8566cf5a4af9f",
+    "license": "LGPL-2.1-or-later, BSD e restrições unRAR",
+    "sourceUrl": "https://github.com/ip7z/7zip/tree/26.06"
+  },
+  "native": {
+    "version": "0.35.6",
+    "url": "https://registry.npmjs.org/@img/sharp-win32-x64/-/sharp-win32-x64-0.35.6.tgz",
+    "sha256": "06ef6ca2a5f796e0ee177765089e65c26eb5cbbe244e1843620c82846ce7bb37",
+    "sourceUrl": "https://github.com/lovell/sharp/tree/v0.35.6",
+    "recipe": "https://github.com/lovell/sharp-libvips/tree/v1.3.5",
+    "license": "Apache-2.0 AND LGPL-3.0-or-later",
+    "files": {
+      "libvips-42.dll": "7179d5a0821f8633a47c1077b1a4609c0e6607d3bd98621b386c9742560a882c",
+      "libvips-cpp-8.18.8.dll": "cee26e8889f15c8ec75f5ada6d776de01e08fe1c534104a281d8d773b7aaeea5",
+      "sharp-win32-x64-0.35.6.node": "3933d113bc5653963df1243ee35ee7ee35ec88fbcb6d9e59e8c2e84bd09246a9"
+    }
   }
 }

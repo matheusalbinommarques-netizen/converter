@@ -8,6 +8,7 @@ const { archiveFor, verify } = require('./engine-cache.cjs');
 
 async function prepare() {
   if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Use Windows com Node.js x64.');
+  await require('./prepare-gs.cjs')();
   const gs = path.resolve(__dirname, '..', ghostscript.source);
   for (const [name, hash] of Object.entries(ghostscript.files)) await verify(path.join(gs, name), hash);
   const version = execFileSync(path.join(gs, 'gswin64c.exe'), ['--version'], { encoding: 'utf8', windowsHide: true });
