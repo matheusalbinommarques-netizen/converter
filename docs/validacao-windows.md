@@ -59,6 +59,19 @@ npm run test:bundle -- --installed "$instalacao"
 
 O teste de interface usa o Electron de desenvolvimento com a interface do pacote e diálogos simulados. O teste das operações extrai o ASAR, usa somente os motores locais da instalação e restringe o PATH ao System32. Os dois usam perfis temporários. A rodada manual cobre o executável instalado e a integração nativa com o Windows.
 
+## Publicação experimental da beta 4
+
+A [pré-release pública de 29/12/2026](https://github.com/matheusalbinommarques-netizen/converter/releases/tag/v1.0.0-beta.4) corresponde à revisão [9587ba0](https://github.com/matheusalbinommarques-netizen/converter/tree/9587ba0591b22e5be8533c59935317d3de52e123) da dev. O aplicativo e o instalador indicam `NotSigned` e versão `1.0.0-beta.4`. O Windows pode mostrar um aviso de editor desconhecido.
+
+| Arquivo publicado | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [UniversalConverter-Setup-1.0.0-beta.4-x64.exe](https://github.com/matheusalbinommarques-netizen/converter/releases/download/v1.0.0-beta.4/UniversalConverter-Setup-1.0.0-beta.4-x64.exe) | 122.323.856 | `3e21b681bb2b8fa8d485d5c269be757ec882543bcc7ea269b2b5979983dab2ba` |
+| [SHA256SUMS.txt](https://github.com/matheusalbinommarques-netizen/converter/releases/download/v1.0.0-beta.4/SHA256SUMS.txt) | 113 | `36ddfeaa1394d0651df784d9efb6b232da9801c057ac6a5311ae5c3b475e17f0` |
+
+O [push na dev](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52636450165) passou nos 73 testes e na interface. A [execução completa](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52636510563) repetiu esses testes, montou a versão pública e a Full de teste e validou as 26 operações de cada edição no Windows. O instalador publicado veio do artefato `beta-publica-windows-x64` dessa execução. Os dois arquivos foram baixados novamente sem autenticação e conferidos por SHA-256. O aplicativo extraído do NSIS usa a preparação de motores na primeira abertura.
+
+A [execução disparada pela tag](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52639223188) compila a mesma revisão separadamente. Os artefatos de outras compilações, incluindo os ensaios locais abaixo, podem ter hashes diferentes. A beta 1 permanece em rascunho. A release experimental não inclui o manifesto de atualização estável, a Full, a pasta de motores ou o certificado de teste.
+
 ## Revisão de terceiros da beta 4
 
 Na UC-14, a versão pública foi separada da Full. O instalador local de teste `dist/public/UniversalConverter-Setup-1.0.0-beta.4-x64.exe` tem 136.778.880 bytes e SHA-256 `ae90debd660f646d051eabe0109bcc67fe75483bd8113229516399049972caeb`. Foi gerado sem assinatura, com nível de compressão 3. Confira a pasta e o hash ao compará-lo com os registros anteriores de mesmo nome.

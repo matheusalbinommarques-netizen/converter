@@ -123,9 +123,10 @@ O ponto de partida é a beta para Windows com 17 operações e 20 perfis. Já ex
   - [x] Conferir o manifesto, o preparo offline, a segunda abertura e a interface com a versão `1.0.0-beta.4` do pacote de teste.
   - [x] Conferir as 26 operações do instalador de teste assinado com `npm run verify:public -- --test-signing`. Todas passaram.
   - [x] Organizar as alterações das UC-14 e UC-15 em commits e preparar o workflow para guardar apenas o instalador público sem assinatura e o SHA-256.
-  - [ ] Enviar os commits para a dev e validar os testes no GitHub Actions.
-  - [ ] Validar a geração da edição pública, o pacote Full de teste e o artefato experimental no Windows do GitHub Actions.
-  - [ ] Publicar a beta 4 como pré-lançamento sem assinatura e conferir os dois downloads públicos, a tag e os links para o código e as licenças. Preservar o rascunho da beta 1.
+  - [x] Enviar os cinco commits para a dev. O [push da revisão 9587ba0](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52636450165) passou nos 73 testes e na interface do Electron.
+  - [x] Montar a edição pública e validar o preparo offline, a interface e as 26 operações no [Windows do GitHub Actions](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52636510563).
+  - [x] Validar as 26 operações da Full de teste e conferir o instalador da edição pública. O aplicativo e o instalador indicaram `NotSigned` e versão `1.0.0-beta.4`. O SHA-256 do artefato do Actions conferiu com o arquivo baixado.
+  - [x] Publicar a [beta 4 experimental sem assinatura](https://github.com/matheusalbinommarques-netizen/converter/releases/tag/v1.0.0-beta.4) como pré-lançamento. Conferir os dois downloads públicos sem autenticação, a tag, o código e as licenças. A beta 1 permanece em rascunho. [Registro e SHA-256](validacao-windows.md#publicação-experimental-da-beta-4).
   - [ ] Reunir referências externas sobre o uso do projeto para a candidatura.
   - [ ] Obter a aprovação da SignPath Foundation e configurar as credenciais, ou disponibilizar outro certificado público confiável.
   - [ ] Gerar os dois executáveis com a credencial real do editor e conferir o resultado no Windows.
