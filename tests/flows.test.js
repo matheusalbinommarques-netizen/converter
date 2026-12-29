@@ -67,7 +67,8 @@ test('monitor aguarda estabilidade e liberação, ignora arquivos antigos, evita
   monitor.current.paused=false;
   await monitor.tick(3000);
   await monitor.tick(4000);
-  assert.deepEqual(seen,[file]);
+  // O TEMP do runner Windows pode usar o nome curto 8.3. O monitor resolve a pasta real.
+  assert.deepEqual(seen,[await fs.promises.realpath(file)]);
   fs.writeFileSync(path.join(out,'resultado.png'),'saída');
   await monitor.tick(5000);
   assert.equal(seen.length,1);
