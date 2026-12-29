@@ -38,6 +38,18 @@ npm run test:bundle -- --installed "$instalacao"
 
 O teste de interface usa o Electron de desenvolvimento com a interface do pacote e diálogos simulados. O teste das operações extrai o ASAR, usa somente os motores locais da instalação e restringe o PATH ao System32. Os dois usam perfis temporários. A rodada manual cobre o executável instalado e a integração nativa com o Windows.
 
+## GitHub Actions no Windows
+
+O [workflow do Windows](../.github/workflows/windows.yml) instala o lockfile e roda os testes e a interface em pushes para `dev` e `main`, pull requests, tags de versão e execuções manuais. A montagem do instalador ocorre em `main`, tags e execuções manuais. O job roda em um segundo ambiente e monta uma distribuição sem assinatura ou publicação.
+
+No [PR temporário #2](https://github.com/matheusalbinommarques-netizen/converter/pull/2), a [falha intencional](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52625618874) foi o único erro entre 69 testes. Após a correção, a [execução seguinte](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52625825425) passou nos 69 testes e na interface. Fechamos o PR sem incorporar o teste de controle à `dev`.
+
+A primeira rodada revelou duas diferenças de ambiente. O FFprobe do npm omitiu a duração do GIF e o Windows apresentou dois nomes para a mesma pasta temporária. O teste passou a somar os tempos de cada quadro e a comparar o caminho resolvido pelo Windows. Houve também um tempo esgotado ao importar uma pasta no Electron. A [reexecução do mesmo commit](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52625575492/attempts/2) passou sem mudanças no código. Se o problema se repetir, registrar o conteúdo da janela de importação e a contagem de arquivos.
+
+A montagem em ambiente independente expôs a ausência de `node_modules/electron/dist/LICENSE`. A cópia dos avisos passou a usar a licença do Electron presente na distribuição. O verificador confere o conteúdo das licenças do aplicativo e do Electron.
+
+O [push na dev](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52626245537) e a [execução manual completa](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52626244344) passaram na revisão `ab9effa`. Foram 68 testes, interface a partir dos fontes e do pacote, 62 arquivos conferidos no ASAR e 26 operações com os motores empacotados. A compilação sem publicação gerou um instalador de 328.148.540 bytes com SHA-256 `118f371f9b0f6ef02b3f9eeaf21e10f9bf91cadb8acc8854f9d20a83ce66fdf2`. O workflow não salva o instalador como artefato. A rede permaneceu disponível no runner e a instalação interativa continua pendente.
+
 ## Registro local da beta 4
 
 O instalador `UniversalConverter-Setup-1.0.0-beta.4-x64.exe` tem 376.852.737 bytes e SHA-256 `311213bd1ee66a27f8006ea5f4aa025bdfef3e6603d91690555de7c1415aabda`. Compilação Full local pelo electron-builder com os motores já preparados, `ELECTRON_BUILDER_COMPRESSION_LEVEL=3` e publicação desativada. O Windows identificou a versão 1.0.0-beta.4 e o estado `NotSigned` no instalador e no aplicativo.

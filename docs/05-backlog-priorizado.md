@@ -4,7 +4,7 @@
 
 **P2 com 15 de 15 itens concluídos.** A beta 3 inclui 19 operações e 22 perfis padrão. A [validação local](validacao-windows.md) cobre o menu em registro isolado e a entrega da seleção ao Electron. A rodada manual do Windows limpo continua em UC-16.
 
-**P1 com 9 de 13 itens concluídos.** UC-04 a UC-11 e UC-13 passaram na validação local. As etapas restantes de distribuição estão registradas em UC-12 e UC-14 a UC-16.
+**P1 com 10 de 13 itens concluídos.** UC-04 a UC-13 passaram nos testes locais ou no [GitHub Actions](validacao-windows.md#github-actions-no-windows). As etapas restantes de distribuição estão registradas em UC-14 a UC-16.
 
 **P0 com UC-01 e UC-02 concluídos.** A preparação do pacote completo está automatizada. O último critério de UC-03 é a validação em uma instalação limpa do Windows x64.
 
@@ -45,6 +45,7 @@ O ponto de partida é a beta para Windows com 17 operações e 20 perfis. Já ex
   - [x] Automatizar o [preparo dos motores](../scripts/prepare-runtime.cjs) e documentar o [procedimento do clone ao instalador](../README.md#ambiente-de-desenvolvimento).
   - [x] Conferir o instalador e a interface empacotada. Testar as [17 operações](../tests/bundle-operations.cjs) com perfil temporário e PATH restrito ao System32.
   - **Resultado local** — Clone separado com os fontes desta revisão, instalação via `npm ci`, 34 arquivos conferidos no ASAR, 17 de 17 operações aprovadas. O instalador de teste tem 300.158.202 bytes e SHA-256 `d8a0a25fd5881aba7280a399593bd39a6a84ac2644bb8c8ec08341da6c9bc859`.
+  - [x] Gerar e verificar a beta 4 a partir de um checkout limpo no [Windows do GitHub Actions](validacao-windows.md#github-actions-no-windows), com os motores obtidos pelo preparo automático.
   - [ ] Repetir o procedimento em Windows x64 recém-instalado, com a rede desligada durante os testes de conversão.
   - **Aceite** — Em Windows x64 limpo, o procedimento documentado gera o instalador sem copiar pastas pessoais. A verificação do pacote passa e as 17 operações funcionam com amostras locais, sem motores globais ou rede durante as conversões.
 
@@ -84,10 +85,12 @@ O ponto de partida é a beta para Windows com 17 operações e 20 perfis. Já ex
 
 ### Distribuição estável
 
-- [ ] **UC-12 · Automatizar testes no Windows com GitHub Actions** — Impacto muito alto · Esforço M · Depende de UC-03
+- [x] **UC-12 · Automatizar testes no Windows com GitHub Actions** — Impacto muito alto · Esforço M · Depende de UC-03
   - [x] [Fluxo de Windows](../.github/workflows/windows.yml) criado para PRs, pushes, tags de versão e execução manual. Em uma cópia de teste, uma falha proposital fez `npm test` devolver código 1.
   - [x] Executar localmente `npm ci`, testes Node e Electron, compilação e `npm run verify:dist`. [Resultados da beta 2 e SHA-256](validacao-windows.md#registro-local-da-beta-2).
-  - [ ] Confirmar no GitHub Actions a execução vermelha de um PR de teste com falha e a execução bem-sucedida após a correção.
+  - [x] Confirmar a [falha controlada no GitHub Actions](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52625618874) no [PR de teste #2](https://github.com/matheusalbinommarques-netizen/converter/pull/2). Os 68 testes do aplicativo passaram e somente o teste proposital falhou.
+  - [x] Confirmar a [execução bem-sucedida após a correção](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52625825425) no mesmo PR. Passaram os 68 testes do aplicativo, o controle e a interface no Electron.
+  - [x] Conferir o [push na dev](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52626245537) e a [execução completa](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52626244344). Os 68 testes, a interface, a montagem do instalador e as 26 operações do pacote passaram no Windows.
   - **Aceite** — Cada proposta de alteração executa os testes de Node e Electron. Uma falha proposital torna a execução vermelha. A preparação de versão também confere os recursos empacotados, os motores e o instalador.
 
 - [x] **UC-13 · Remover componentes sem uso e atualizar dependências** — Impacto alto · Esforço M
@@ -95,7 +98,7 @@ O ponto de partida é a beta para Windows com 17 operações e 20 perfis. Já ex
   - **Aceite** — Conferir os usos de Tailwind, PostCSS, GraphicsMagick, do conversor PDF antigo e das amostras. Remover somente o que estiver obsoleto. Atualizar Electron e bibliotecas por grupos, validando as conversões e o pacote após cada grupo.
 
 - [ ] **UC-14 · Revisar a distribuição dos componentes de terceiros** — Impacto alto · Esforço M · Depende de UC-03
-  - [x] Definir o Universal Converter como gratuito e de código aberto. Manter a licença ISC declarada no projeto e incluir o [texto da licença](../LICENSE) no repositório e nas próximas compilações.
+  - [x] Definir o Universal Converter como gratuito e de código aberto. Manter a licença ISC declarada no projeto e incluir o [texto da licença](../LICENSE) no repositório e no pacote verificado pelo GitHub Actions.
   - [x] Gerar inventário, incluir avisos dos dez módulos da distribuição, licenças e [revisão dos componentes](distribuicao.md).
   - [x] [Comparar os binários do Ghostscript](validacao-windows.md#registro-local-da-beta-2) com os do instalador assinado da Artifex. Os dois hashes conferem.
   - [ ] Documentar a decisão sobre Ghostscript, os fontes correspondentes e a redistribuição de fontes e runtimes do Office.
