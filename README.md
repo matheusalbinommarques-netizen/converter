@@ -2,7 +2,11 @@
 
 Aplicativo gratuito e de código aberto para Windows x64 que converte arquivos no computador. São **26 operações** e **22 perfis padrão**, além dos perfis personalizados, para imagens, áudio, vídeo, documentos e spritesheets.
 
-**[Baixar a beta 1 para Windows x64](https://github.com/matheusalbinommarques-netizen/converter/releases/tag/v1.0.0-beta.1)** · O instalador inclui os motores de conversão e ainda não tem assinatura digital. O código deste repositório já prepara a **1.0.0-beta.4** para testes locais.
+**[Baixar a beta 4 experimental para Windows x64](https://github.com/matheusalbinommarques-netizen/converter/releases/tag/v1.0.0-beta.4)**
+
+O aplicativo e o instalador estão **sem assinatura digital**. O Windows pode exibir um aviso de editor desconhecido. Confira o SHA-256 nas notas da versão antes de executar. Teste com cópias dos seus arquivos.
+
+Na primeira abertura, [prepare os componentes](docs/distribuicao.md) com um download de cerca de 512 MB ou use uma pasta preparada antes. Reserve 4 GB livres. Depois, as 26 operações funcionam offline.
 
 ![Tela inicial do Universal Converter](docs/design/claro.png)
 
@@ -49,22 +53,39 @@ npm test
 npm run test:ui
 ```
 
-Para gerar o pacote completo e verificar o conteúdo, execute após `npm ci`:
+### Instalador para distribuição
+
+Com o Git no PATH e acesso à internet, execute `npm ci` e os comandos abaixo. A compilação inclui os fontes da DLL de mídia do Chromium e os ajustes do Electron. O resultado fica em `dist/public`. A verificação extrai o instalador, confere a ausência dos motores externos, testa a preparação a partir de uma pasta offline e roda a interface e as conversões.
+
+```powershell
+npm run dist:public
+npm run verify:public
+```
+
+Para preparar uma máquina desconectada, rode `npm run prepare:offline` com internet. Leve a pasta `dist/componentes-offline` e o instalador público para seu computador. Na primeira abertura, clique em **Escolher pasta offline**. São cinco arquivos originais, cerca de 512 MB. Reserve 4 GB de espaço livre. O programa confere o SHA-256 dos arquivos antes de extraí-los.
+
+### Pacote Full para testes locais
+
+Para criar uma cópia local completa em uma máquina de desenvolvimento, execute após `npm ci`. A Full inclui componentes que não são destinados à republicação pelo projeto.
 
 ```powershell
 npm run dist
 npm run verify:dist
 ```
 
-Os comandos `dist` e `dist:dir` já executam a preparação dos motores. O [manifesto](scripts/engines.json) fixa as versões, origens e hashes SHA-256. O Ghostscript vem do Git. O preparo verifica os downloads em `node_modules/.cache`, extrai o LibreOffice x64 sem instalar a suíte no sistema e prepara o FFmpeg e o FFprobe em `build/runtime`. Nenhum perfil ou pasta pessoal do Office é necessário. Em caso de divergência no cache, remova apenas o arquivo indicado pelo erro e repita o preparo.
+Os comandos `dist` e `dist:dir` já executam a preparação dos motores. O [manifesto](scripts/engines.json) fixa as versões, origens e hashes SHA-256. Os comandos `npm start` e `npm test` preparam o Ghostscript em `build/runtime/gs` a partir do instalador oficial da Artifex no primeiro uso. O preparo verifica os downloads em `node_modules/.cache`, extrai o LibreOffice x64 sem instalar a suíte no sistema e prepara o FFmpeg e o FFprobe em `build/runtime`. Nenhum perfil ou pasta pessoal do Office é necessário. Em caso de divergência no cache, remova apenas o arquivo indicado pelo erro e repita o preparo.
 
-O instalador NSIS e a pasta `win-unpacked` ficam em `dist/p3`. Para gerar só a pasta, use `npm run dist:dir` e confira com `node scripts/check-build.cjs`. O teste do Electron usa um perfil descartável e substitui os diálogos de arquivo e pasta. O teste das 26 operações extrai o ASAR em uma pasta temporária, restringe o PATH ao System32 e gera as próprias amostras com os motores do pacote. Para validar o uso desconectado em um Windows limpo, desligue a rede após a compilação e repita ambos os testes.
+O instalador NSIS local e a pasta `win-unpacked` ficam em `dist/p3`. Para gerar só a pasta, use `npm run dist:dir` e confira com `node scripts/check-build.cjs`. O teste do Electron usa um perfil descartável e substitui os diálogos de arquivo e pasta. O teste das 26 operações extrai o ASAR em uma pasta temporária, restringe o PATH ao System32 e gera as próprias amostras com os motores do pacote. Para validar o uso desconectado em um Windows limpo, desligue a rede após a compilação e repita ambos os testes.
 
 O [fluxo do Windows](.github/workflows/windows.yml) testa cada PR e valida o pacote em main, nas tags de versão e em execuções manuais. Para preparar uma distribuição, consulte o [inventário e a revisão de licenças](docs/distribuicao.md) e o [roteiro de assinatura e validação](docs/validacao-windows.md).
 
+## Code signing policy
+
+O projeto prepara a assinatura gratuita pela SignPath Foundation, sujeita a aprovação. A beta de teste ainda não tem assinatura de confiança pública. Consulte a [política de assinatura e privacidade](docs/assinatura.md) e o [roteiro de validação](docs/validacao-windows.md#ensaio-de-assinatura-da-beta-4).
+
 ## Licença
 
-O código do Universal Converter está disponível sob a [licença ISC](LICENSE). Os motores, bibliotecas, ícones e fontes incluídos no instalador têm licenças próprias. Consulte o [inventário de terceiros e as pendências de distribuição](docs/distribuicao.md).
+O código do Universal Converter está disponível sob a [licença ISC](LICENSE). Os motores, bibliotecas, ícones e fontes incluídos no instalador têm licenças próprias. Consulte o [inventário de terceiros e as condições de distribuição](docs/distribuicao.md).
 
 ## Estrutura do projeto
 

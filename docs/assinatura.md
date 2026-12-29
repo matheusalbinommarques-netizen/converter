@@ -14,7 +14,7 @@ As conversões usam arquivos locais. Na primeira configuração, o usuário pode
 
 ## Antes de solicitar o serviço
 
-1. Disponibilize o código e as instruções da edição pública na revisão que será avaliada. A Fundação exige uma versão já lançada no formato solicitado. A beta 1 foi recolhida e a beta 4 local ainda não é uma release pública. Mantenha a beta 1 em rascunho. Se for publicada uma beta de avaliação, identifique claramente a ausência de assinatura e siga a [revisão de distribuição](distribuicao.md).
+1. Disponibilize o código e as instruções da edição pública na revisão que será avaliada. A Fundação exige uma versão já lançada no formato solicitado. A [beta 4 experimental](https://github.com/matheusalbinommarques-netizen/converter/releases/tag/v1.0.0-beta.4) é a candidata para avaliação, sem assinatura e com [revisão de distribuição](distribuicao.md). Mantenha a beta 1 em rascunho.
 2. Reúna os links da licença, dos testes no Windows, de uma release elegível e de referências externas verificáveis sobre o uso do projeto. Confirme com a Fundação a elegibilidade do executável Electron personalizado e do NSIS. Os motores e as DLLs de terceiros ficam fora das solicitações.
 3. O responsável deve aceitar as condições e preencher a [solicitação da SignPath Foundation](https://signpath.org/apply). A integração preparada aqui não implica aprovação. Só após a aprovação, publique a atribuição exigida nos [termos](https://signpath.org/terms) e inclua o link **Code signing policy** na página de cada release.
 

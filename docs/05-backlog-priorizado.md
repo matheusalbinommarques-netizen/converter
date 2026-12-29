@@ -4,7 +4,7 @@
 
 **P2 com 15 de 15 itens concluídos.** A beta 3 inclui 19 operações e 22 perfis padrão. A [validação local](validacao-windows.md) cobre o menu em registro isolado e a entrega da seleção ao Electron. A rodada manual do Windows limpo continua em UC-16.
 
-**P1 com 10 de 13 itens concluídos.** UC-04 a UC-13 passaram nos testes locais ou no [GitHub Actions](validacao-windows.md#github-actions-no-windows). As etapas restantes de distribuição estão registradas em UC-14 a UC-16.
+**P1 com 11 de 13 itens concluídos.** UC-04 a UC-14 passaram nos testes locais ou no [GitHub Actions](validacao-windows.md#github-actions-no-windows). As etapas restantes de distribuição estão registradas em UC-15 e UC-16.
 
 **P0 com UC-01 e UC-02 concluídos.** A preparação do pacote completo está automatizada. O último critério de UC-03 é a validação em uma instalação limpa do Windows x64.
 
@@ -97,16 +97,37 @@ O ponto de partida é a beta para Windows com 17 operações e 20 perfis. Já ex
   - **Resultado local** — Removidos os componentes legados de CSS, GraphicsMagick, PDF e configuração duplicada. As amostras usam perfis temporários. Sharp 0.35.6, Electron 45.8.2 e electron-builder 26.18.0 testados com 42 testes Node, interface e 17 operações do pacote.
   - **Aceite** — Conferir os usos de Tailwind, PostCSS, GraphicsMagick, do conversor PDF antigo e das amostras. Remover somente o que estiver obsoleto. Atualizar Electron e bibliotecas por grupos, validando as conversões e o pacote após cada grupo.
 
-- [ ] **UC-14 · Revisar a distribuição dos componentes de terceiros** — Impacto alto · Esforço M · Depende de UC-03
+- [x] **UC-14 · Revisar a distribuição dos componentes de terceiros** — Impacto alto · Esforço M · Depende de UC-03
   - [x] Definir o Universal Converter como gratuito e de código aberto. Manter a licença ISC declarada no projeto e incluir o [texto da licença](../LICENSE) no repositório e no pacote verificado pelo GitHub Actions.
   - [x] Gerar inventário, incluir avisos dos dez módulos da distribuição, licenças e [revisão dos componentes](distribuicao.md).
   - [x] [Comparar os binários do Ghostscript](validacao-windows.md#registro-local-da-beta-2) com os do instalador assinado da Artifex. Os dois hashes conferem.
-  - [ ] Documentar a decisão sobre Ghostscript, os fontes correspondentes e a redistribuição de fontes e runtimes do Office.
+  - [x] Escolher a edição comunitária AGPL do Ghostscript como programa externo e identificar o arquivo de código-fonte da Artifex por SHA-256. Retirar os quatro binários da árvore de código e automatizar a extração do instalador oficial verificado.
+  - [x] Identificar Inter 4.001 e a receita do libvips, revisar as 135 fontes da pasta Fonts, o [OpenSymbol](validacao-windows.md#revisão-de-terceiros-da-beta-4) e dez DLLs de runtime do MSI do Office. Registrar origens, licenças e restrições na [revisão de distribuição](distribuicao.md).
+  - [x] Validar o instalador público sem motores externos, o preparo pelo usuário e as 26 operações offline.
+  - [x] Incluir os fontes da DLL de mídia do Chromium e os ajustes do Electron. Os nove patches se aplicaram sem conflitos.
+  - [x] [Identificar os motores da beta 1](validacao-windows.md#verificação-histórica-da-beta-1) e conferir o SHA-256 do instalador com o registro público.
+  - [x] Mover a release da beta 1 para rascunho. A tag e os dois ativos foram preservados. Os downloads anônimos do instalador e da soma de verificação passaram a retornar HTTP 404.
+  - [x] Conferir as cinco DLLs do Electron e os hashes do inventário da instalação preparada.
+  - [x] Repetir o preparo e o teste da interface após a inclusão dos fontes. A segunda abertura reutilizou os componentes preparados.
+  - [x] As 26 operações passaram na verificação final do [instalador público da beta 4](validacao-windows.md#revisão-de-terceiros-da-beta-4).
   - **Aceite** — O inventário do pacote final identifica versões, origens, licenças e avisos dos binários, bibliotecas, fontes e ícones. Registrar a revisão das condições de redistribuição e resolver as pendências antes da publicação estável.
 
 - [ ] **UC-15 · Assinar o aplicativo e o instalador** — Impacto alto · Esforço M
   - [x] Preparar `npm run dist:signed` e [verificação de versão, assinatura e editor](../scripts/check-signature.ps1). O verificador rejeitou a beta sem assinatura com código 1.
   - [x] Conferir a versão 1.0.0-beta.2 na interface do pacote e nos dois executáveis. O Windows indicou `NotSigned` para ambos.
+  - [x] Comparar as opções gratuitas de assinatura. A SignPath Foundation atende ao formato EXE mediante aprovação. A assinatura da Microsoft Store se aplica ao MSIX. Certificados autoassinados ficam restritos a testes.
+  - [x] Conferir o ambiente. Nenhum certificado de assinatura de código foi encontrado nos repositórios pessoais do Windows nem havia integração SignPath configurada no projeto.
+  - [x] Documentar a [política de assinatura, privacidade e candidatura](assinatura.md), criar os dois modelos de configuração de artefato e validar os workflows com actionlint.
+  - [x] Preparar o [fluxo manual da SignPath](../.github/workflows/assinatura.yml) em duas etapas. Conferir o aplicativo antes de gerar o instalador, comparar a cópia interna e recalcular os hashes depois de assinar o NSIS.
+  - [x] Executar `npm run test:signing` sem instalar uma raiz de confiança. Os dois executáveis da beta 4 receberam o mesmo certificado temporário e carimbos RFC 3161. O verificador de produção rejeitou a cadeia não confiável. [Registro do ensaio](validacao-windows.md#ensaio-de-assinatura-da-beta-4).
+  - [x] Conferir o manifesto, o preparo offline, a segunda abertura e a interface com a versão `1.0.0-beta.4` do pacote de teste.
+  - [x] Conferir as 26 operações do instalador de teste assinado com `npm run verify:public -- --test-signing`. Todas passaram.
+  - [x] Organizar as alterações das UC-14 e UC-15 em commits e preparar o workflow para guardar apenas o instalador público sem assinatura e o SHA-256.
+  - [ ] Enviar os commits para a dev e validar os testes no GitHub Actions.
+  - [ ] Validar a geração da edição pública, o pacote Full de teste e o artefato experimental no Windows do GitHub Actions.
+  - [ ] Publicar a beta 4 como pré-lançamento sem assinatura e conferir os dois downloads públicos, a tag e os links para o código e as licenças. Preservar o rascunho da beta 1.
+  - [ ] Reunir referências externas sobre o uso do projeto para a candidatura.
+  - [ ] Obter a aprovação da SignPath Foundation e configurar as credenciais, ou disponibilizar outro certificado público confiável.
   - [ ] Gerar os dois executáveis com a credencial real do editor e conferir o resultado no Windows.
   - **Aceite** — Com credencial de assinatura disponível, o Windows verifica o editor nos dois executáveis e a versão exibida no aplicativo corresponde à versão distribuída. O pacote de teste continua identificável como beta.
 
@@ -219,7 +240,7 @@ O ponto de partida é a beta para Windows com 17 operações e 20 perfis. Já ex
 
 - [x] **UC-41 · Avaliar edições Lite e Full ou motores opcionais** — Impacto médio · Esforço G · Depende de UC-03 e UC-14
   - **Aceite** — Comparar tamanho, instalação, primeira conversão e manutenção das alternativas. Escolher uma estratégia com base nas medições. Preservar uma versão completa offline e explicar como habilitar operações ausentes na versão reduzida.
-  - **Decisão** — Manter a Full offline. Na [comparação em base comum](desempenho-p3.md), a Lite reduziu o pacote em 43% e a extração de 28,04 s para 2,57 s, com perda das operações do LibreOffice.
+  - **Decisão** — Manter a Full offline para testes locais. A [UC-14](distribuicao.md) separou o instalador público com preparação inicial das 26 operações. Na [comparação em base comum](desempenho-p3.md), a Lite reduziu o pacote em 43% e a extração de 28,04 s para 2,57 s, com perda das operações do LibreOffice.
 
 - [x] **UC-42 · Avaliar aceleração de vídeo por GPU** — Impacto alto para vídeos longos · Esforço G · Depende de UC-04
   - **Resultado local** — [Teste de 900 quadros](../tests/gpu-benchmark.cjs) em 720p. CPU com libx264 em 3,94 s, 11.391.903 bytes e PSNR de 44,52 dB. Radeon RX 580 com AMF em 4,34 s, 19.311.781 bytes e 49,45 dB. GPU opcional e retorno ao software.
@@ -241,5 +262,5 @@ O ponto de partida é a beta para Windows com 17 operações e 20 perfis. Já ex
 
 - Reproduzir o caso de aceite com amostras descartáveis. Incluir teste de regressão quando houver mudança de comportamento.
 - Rodar `npm test` e, para alterações de interface ou IPC, `npm run test:ui`. Conferir o resultado salvo, além do estado exibido.
-- Para mudanças de distribuição, gerar o instalador com `npm run dist` e conferir versão, recursos, interface e operações com `npm run verify:dist`.
+- Para mudanças de distribuição, rodar `npm run dist:public` e `npm run verify:public`. Conferir a Full apenas para uso local com `npm run dist` e `npm run verify:dist`.
 - Preservar originais e saídas anteriores, revisar mensagens de erro e atualizar o [guia de uso](design/README.md) quando o fluxo mudar.
