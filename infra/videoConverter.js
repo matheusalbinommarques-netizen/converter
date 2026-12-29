@@ -5,10 +5,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const ffmpeg = require('fluent-ffmpeg');
-const { resolveFfmpegPath, resolveFfprobePath } = require('./binaryPaths');
+const { runFfmpeg, probe } = require('./processRunner');
 const { getOutputDirForKind, withTemporaryDirectory, runWithStagedOutputs } = require('./outputService');
-ffmpeg.setFfprobePath(resolveFfprobePath());
+
 
 /**
  * Garante que o input existe.
@@ -24,7 +23,7 @@ function assertInputExists(inputPath) {
  * Se não tiver, lança um erro amigável.
  */
 async function ensureHasAudioStream(inputPath) {
-  const meta = await ffprobePromise(inputPath);
+  const meta = await probe(inputPath);
   const hasAudio =
     meta &&
     Array.isArray(meta.streams) &&
@@ -42,17 +41,7 @@ async function convertVideoToMp3(inputPath, outputDir) {
 
   const [published] = await runWithStagedOutputs('video-mp3', { outputDir }, async (staged) => {
     const file = path.join(staged.outputDir, path.parse(inputPath).name + '.mp3');
-    await new Promise((resolve, reject) => {
-      ffmpeg(inputPath)
-        .setFfmpegPath(resolveFfmpegPath())
-        .noVideo()
-        .audioCodec('libmp3lame')
-        .audioBitrate('192k')
-        .format('mp3')
-        .on('error', (err) => reject(new Error('Erro ao converter vídeo para MP3. ' + err.message)))
-        .on('end', resolve)
-        .save(file);
-    });
+    await runFfmpeg(['-y','-i',inputPath,'-vn','-c:a','libmp3lame','-b:a','192k',file]);
     return [file];
   });
   return published;
@@ -94,26 +83,8 @@ async function convertVideoToGif(inputPath, options = {}) {
     filters.push(`fps=${f}`);
   }
 
-  await new Promise((resolve, reject) => {
-    const cmd = ffmpeg(inputPath).setFfmpegPath(resolveFfmpegPath()).output(outPath);
-
-    if (filters.length > 0) {
-      cmd.videoFilters(filters.join(','));
-    }
-
-    cmd
-      .outputOptions([
-        '-loop 0', // loop infinito
-      ])
-      .on('error', (err) => {
-        reject(new Error(`Erro ao converter vídeo para GIF: ${err.message}`));
-      })
-      .on('end', () => {
-        resolve();
-      })
-      .run();
-  });
-
+  const segment=await require('./clips').clip(inputPath,options);
+  await runFfmpeg(['-y','-i',inputPath,...segment.args,...(filters.length ? ['-vf',filters.join(',')] : []),'-loop','0',outPath],{duration:segment.duration});
   return outPath;
 }
 
@@ -131,18 +102,10 @@ async function withExtractedFrames(inputPath, options, useFrames) {
   const root = outputDir || getOutputDirForKind('video-spritesheet');
   return withTemporaryDirectory(root, async (framesDir) => {
     const pattern = path.join(framesDir, 'frame-%06d.png');
-    await new Promise((resolve, reject) => {
-      const command = ffmpeg(inputPath).setFfmpegPath(resolveFfmpegPath()).output(pattern);
-      if (Number.isFinite(width) && width > 0) {
-        command.videoFilters(`scale=${Math.max(16, Math.round(width))}:-1:flags=lanczos`);
-      }
-      if (frameCount != null) command.frames(frameCount);
-      command
-        .on('error', (err) => reject(new Error('Erro ao extrair quadros do vídeo. ' + err.message)))
-        .on('end', resolve)
-        .run();
-    });
-
+    const args = ['-i',inputPath];
+    if (Number.isFinite(width) && width > 0) args.push('-vf','scale='+Math.max(16,Math.round(width))+':-1:flags=lanczos');
+    if (frameCount != null) args.push('-frames:v',String(frameCount));
+    await runFfmpeg([...args,pattern], {duration:null,stage:'Extraindo quadros'});
     const files = (await fs.promises.readdir(framesDir))
       .filter((name) => /^frame-\d+\.png$/.test(name))
       .sort()
@@ -163,22 +126,8 @@ async function extractAllFramesToPngs(inputPath, options = {}) {
 async function getVideoFps(inputPath) {
   assertInputExists(inputPath);
 
-  const meta = await ffprobePromise(inputPath);
+  const meta = await probe(inputPath);
   return extractFpsFromMeta(meta);
-}
-
-/**
- * Helper: ffprobe em Promise.
- */
-function ffprobePromise(inputPath) {
-  return new Promise((resolve, reject) => {
-    ffmpeg.ffprobe(inputPath, (err, data) => {
-      if (err) {
-        return reject(err);
-      }
-      resolve(data);
-    });
-  });
 }
 
 /**

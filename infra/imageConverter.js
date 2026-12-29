@@ -35,6 +35,7 @@ async function convertImageToJpeg(inputPath, outputDir) {
 
   await sharp(inputPath)
     .autoOrient()
+    .flatten({ background: '#ffffff' })
     .jpeg({
       quality: 80,
       mozjpeg: true,
@@ -82,23 +83,40 @@ async function convertImage(inputPath, options = {}) {
   const outPath = path.join(finalOutputDir, `${baseName}.${ext}`);
 
   const animated = ext === 'webp' && path.extname(inputPath).toLowerCase() === '.webp';
-  let pipeline = sharp(inputPath, { animated }).autoOrient();
-
-  if (width && Number.isFinite(width)) {
-    pipeline = pipeline.resize({
-      width: Math.max(1, Math.round(width)),
-      withoutEnlargement: true,
-    });
+  const encode = (w,q) => {
+    let pipeline=sharp(inputPath,{animated}).autoOrient();
+    if(w) pipeline=pipeline.resize({width:w,withoutEnlargement:true});
+    if(options.keepMetadata) pipeline=pipeline.keepMetadata();
+    if(ext==='jpg') pipeline=pipeline.flatten({background:options.background ?? '#ffffff'});
+    const settings=ext==='png' || !Number.isFinite(q) ? {} : {quality:Math.round(q)};
+    return pipeline.toFormat(ext==='jpg'?'jpeg':ext,settings);
+  };
+  if(!options.targetKB || ext==='png'){
+    await encode(width,quality).toFile(outPath);
+    return outPath;
   }
-
-  const formatOptions = {};
-  // Em PNG, definir quality ativa a quantização de paleta até no valor 100.
-  if (ext !== 'png' && Number.isFinite(quality) && quality >= 1 && quality <= 100) {
-    formatOptions.quality = Math.round(quality);
+  const meta=await sharp(inputPath).metadata();
+  const original=meta.orientation>=5 ? meta.height : meta.width;
+  let w=Math.min(width || original,original);
+  const min=Math.min(original,options.minWidth || 320);
+  const target=options.targetKB*1024;
+  let best, smallest;
+  // Procura a maior largura ensaiada e, nela, a melhor qualidade que cabe.
+  for(;;){
+    let low=options.minQuality || 40, high=quality || 80;
+    let q=high;
+    while(low<=high){
+      const data=await encode(w,q).toBuffer();
+      if(!smallest || data.length<smallest.length) smallest=data;
+      if(data.length<=target){best=data;low=q+1;}
+      else high=q-1;
+      q=Math.floor((low+high)/2);
+    }
+    if(best || w<=min) break;
+    w=Math.max(min,Math.floor(w*.8));
   }
-
-  await pipeline.toFormat(ext === 'jpg' ? 'jpeg' : ext, formatOptions).toFile(outPath);
-  return outPath;
+  await fs.promises.writeFile(outPath,best || smallest);
+  return best ? outPath : {file:outPath,warning:'Meta inviável nos limites definidos. Reduza a qualidade mínima ou a largura mínima.'};
 }
 
 module.exports = {

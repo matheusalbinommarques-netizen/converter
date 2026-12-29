@@ -83,6 +83,8 @@ function createTask(params) {
 
   return {
     id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    batchId: params.batchId || require('node:crypto').randomUUID(),
+    inputBytes: null, progress: null,
     kind,
     inputPaths,
     options: options || {},

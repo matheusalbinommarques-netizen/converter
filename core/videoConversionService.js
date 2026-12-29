@@ -4,39 +4,10 @@
 // - conversão de áudio -> áudio (audio-convert)
 // - conversão de vídeo -> vídeo (video-convert)
 
-const { spawn } = require('child_process');
 const fs = require('fs');
-const { resolveFfmpegPath } = require('../infra/binaryPaths');
+const {clip,hardware}=require('../infra/clips');
+const { runFfmpeg, probe } = require('../infra/processRunner');
 const { resolveOutputPath } = require('../infra/outputService');
-
-function runFfmpeg(args) {
-  const ffmpegPath = resolveFfmpegPath();
-
-  return new Promise((resolve, reject) => {
-    const child = spawn(ffmpegPath, ['-loglevel', 'error', ...args], {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      windowsHide: true,
-    });
-    let stderr = '';
-
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk) => {
-      stderr = (stderr + chunk).slice(-4096);
-    });
-
-    child.on('error', (err) => {
-      reject(new Error(`Falha ao executar ffmpeg: ${err.message}`));
-    });
-
-    child.on('close', (code) => {
-      if (code !== 0) {
-        reject(new Error(`FFmpeg retornou código ${code}. ${stderr.trim()}`));
-      } else {
-        resolve();
-      }
-    });
-  });
-}
 
 /**
  * VÍDEO -> MP3 (já usado pelo app)
@@ -56,10 +27,11 @@ async function extractAudioAsMp3(videoPath, options = {}) {
 
   const bitrate = options.bitrate || '192k';
 
+  const segment=await clip(videoPath,options);
   const args = [
     '-y',
     '-i',
-    videoPath,
+    videoPath,...segment.args,
     '-vn',
     '-acodec',
     'libmp3lame',
@@ -68,7 +40,7 @@ async function extractAudioAsMp3(videoPath, options = {}) {
     outputPath,
   ];
 
-  await runFfmpeg(args);
+  await runFfmpeg(args,{duration:segment.duration});
   return outputPath;
 }
 
@@ -98,7 +70,8 @@ async function convertAudioFormat(audioPath, options = {}) {
     postfix: targetFormat,
   });
 
-  const args = ['-y', '-i', audioPath, '-vn'];
+  const segment=await clip(audioPath,options);
+  const args = ['-y', '-i', audioPath,...segment.args, '-vn'];
 
   // Codecs básicos por formato
   if (targetFormat === 'mp3') {
@@ -121,7 +94,7 @@ async function convertAudioFormat(audioPath, options = {}) {
 
   args.push(outputPath);
 
-  await runFfmpeg(args);
+  await runFfmpeg(args,{duration:segment.duration});
   return outputPath;
 }
 
@@ -165,7 +138,8 @@ async function transcodeVideo(videoPath, options = {}) {
     postfix: targetFormat,
   });
 
-  const args = ['-y', '-i', videoPath];
+  const segment=await clip(videoPath,options);
+  const args = ['-y', '-i', videoPath,...segment.args];
 
   if (options.removeAudio) {
     args.push('-an');
@@ -179,9 +153,36 @@ async function transcodeVideo(videoPath, options = {}) {
     args.push('-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2');
   }
 
+  if (options.targetMB) {
+    const info=await probe(videoPath);
+    const duration=segment.duration ?? Number(info.format?.duration);
+    const audio=!options.removeAudio && info.streams.some(s=>s.codec_type==='audio');
+    const target=options.targetMB*1048576;
+    const budget=videoBudget(target,duration,audio);
+    const codec=h264 ? ['-c:v','libx264','-pix_fmt','yuv420p'] : ['-c:v','libvpx-vp9'];
+    const audioArgs=audio ? ['-c:a',h264?'aac':'libopus','-b:a','128k'] : [];
+    let rate=budget.rate;
+    for(let pass=1;pass<=2;pass++){
+      await runFfmpeg([...args,...codec,'-b:v',rate+'k',...audioArgs,outputPath],
+        {duration,stage:'Ajustando tamanho · tentativa '+pass});
+      const bytes=(await fs.promises.stat(outputPath)).size;
+      const after=await probe(outputPath);
+      if(Math.abs(Number(after.format?.duration)-duration)>0.5 ||
+        (audio && !after.streams.some(s=>s.codec_type==='audio'))) throw Error('Confira a duração e o áudio da saída.');
+      if(bytes<=target) return rate<250 ? {file:outputPath,warning:'Taxa de vídeo baixa. Considere reduzir a resolução.'} : outputPath;
+      rate=Math.max(64,Math.floor(rate*target/bytes*.93));
+    }
+    return {file:outputPath,warning:'O vídeo ultrapassou a meta. Reduza a resolução ou aumente o tamanho permitido.'};
+  }
   const crf = options.crf != null ? String(options.crf) : '23';
   const preset = options.preset || 'medium';
 
+  let fallback=false;
+  if(options.gpu && h264){
+    const codec=await hardware(args,outputPath,segment.duration,crf);
+    if(codec) return outputPath;
+    fallback=true;
+  }
   if (h264) {
     args.push('-c:v', 'libx264', '-preset', preset, '-crf', crf, '-pix_fmt', 'yuv420p');
   } else if (targetFormat === 'webm') {
@@ -195,11 +196,18 @@ async function transcodeVideo(videoPath, options = {}) {
 
   args.push(outputPath);
 
-  await runFfmpeg(args);
-  return outputPath;
+  await runFfmpeg(args,{duration:segment.duration});
+  return fallback?{file:outputPath,warning:'A GPU não estava disponível. Conversão concluída pela CPU.'}:outputPath;
 }
 
+function videoBudget(bytes,duration,audio){
+  if(!Number.isFinite(duration) || duration<=0) throw Error('Não foi possível determinar a duração.');
+  const rate=Math.floor(bytes*8*.95/duration/1000)-(audio?128:0);
+  if(rate<64) throw Error('Meta inviável para esta duração. Aumente o tamanho ou remova o áudio.');
+  return {rate};
+}
 module.exports = {
+  videoBudget,
   extractAudioAsMp3,
   convertAudioFormat,
   transcodeVideo,

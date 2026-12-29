@@ -1,3 +1,4 @@
+require('./profile');
 // samples/test-mvp-conversions.js
 // Pequena bateria de testes manuais/automáticos do MVP.
 // Ele tenta rodar as conversões principais e loga SUCESSO / FALHA,

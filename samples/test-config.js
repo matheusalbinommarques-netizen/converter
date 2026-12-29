@@ -1,28 +1,29 @@
+require('./profile');
 // samples/test-config.js
 const path = require('path');
 const {
-  CONFIG_PATH,
-  getConfig,
+  CONFIG_FILE,
+  loadConfig,
   updateConfig,
   rememberLastPreset,
   getLastPreset,
-} = require('../infra/configService');
+} = require('../core/configService');
 
 console.log('=== Teste de ConfigService (Fase 3) ===');
-console.log('Arquivo de config:', CONFIG_PATH);
+console.log('Arquivo de config:', CONFIG_FILE);
 
 // 1) Ler config atual
 console.log('\nConfig atual (antes):');
-console.log(getConfig());
+console.log(loadConfig());
 
 // 2) Configurar pasta de saída custom (exemplo)
 updateConfig({
   outputDirMode: 'custom',
-  customOutputDir: path.join(process.cwd(), 'saidas-test'),
+  customOutputDir: path.join(require('node:os').homedir(), 'saidas-test'),
 });
 
 console.log('\nConfig após updateConfig(outputDirMode/custom):');
-console.log(getConfig());
+console.log(loadConfig());
 
 // 3) Gravar um preset fake para "image"
 rememberLastPreset('image', {
@@ -33,7 +34,7 @@ rememberLastPreset('image', {
 });
 
 console.log('\nConfig após rememberLastPreset("image"):');
-console.log(getConfig());
+console.log(loadConfig());
 
 // 4) Testar getLastPreset
 const presetImage = getLastPreset('image');
@@ -43,4 +44,4 @@ console.log('\ngetLastPreset("image") =>', presetImage);
 console.log('getLastPreset("video-gif") =>', presetVideoGif);
 
 console.log('\nOK – verifique se o arquivo foi criado e atualizado em:');
-console.log(CONFIG_PATH);
+console.log(CONFIG_FILE);

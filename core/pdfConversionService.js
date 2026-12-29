@@ -1,8 +1,6 @@
 // core/pdfConversionService.js
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
 const sharp = require('sharp');
 const { BIN_ROOT } = require('../infra/binaryPaths');
 const {
@@ -11,7 +9,7 @@ const {
   validateOutputName,
 } = require('../infra/outputService');
 
-const execute = promisify(execFile);
+const runner = require('../infra/processRunner');
 const ghostscript = path.join(BIN_ROOT, 'gs', 'gswin64c.exe');
 
 async function imagesToPdf(imagePaths, options = {}) {
@@ -22,6 +20,7 @@ async function imagesToPdf(imagePaths, options = {}) {
   const [result] = await runWithStagedOutputs('image-pdf', options, async (staged) => {
     const pdf = await PDFDocument.create();
     for (const inputPath of imagePaths) {
+      runner.checkpoint();
       // Abrir uma única vez para não manter descritores do usuário no cache
       // de arquivos da libvips, sobretudo com WebP no Windows.
       const data = await fs.readFile(inputPath);
@@ -72,7 +71,7 @@ async function renderPages(pdfPath, dir, dpi) {
     '-r' + dpi, '-sOutputFile=page-%06d.png', '-f', path.resolve(pdfPath),
   ];
   try {
-    await execute(ghostscript, args, { cwd: dir, env, windowsHide: true });
+    await runner.runProcess(ghostscript, args, { cwd: dir, env, stage:'Renderizando páginas' });
   } catch (err) {
     if (err.code === 'ENOENT') throw new Error('Ghostscript indisponível. Verifique a instalação do conversor.');
     throw new Error('Não foi possível renderizar o PDF. Verifique se ele abre e se requer senha.', { cause: err });
@@ -108,6 +107,7 @@ async function pdfToImages(pdfPath, options = {}) {
       const pages = await renderPages(pdfPath, dir, dpi);
       const results = [];
       for (const [index, source] of pages.entries()) {
+        runner.report('Salvando página ' + (index+1) + ' de ' + pages.length);
         const page = String(index + 1).padStart(3, '0');
         const file = path.join(folder, base + '_page-' + page + '.' + imageFormat);
         if (imageFormat === 'png') {
@@ -125,4 +125,4 @@ async function pdfToImages(pdfPath, options = {}) {
   });
 }
 
-module.exports = { imagesToPdf, pdfToImages };
+module.exports = { imagesToPdf, pdfToImages, renderPages };

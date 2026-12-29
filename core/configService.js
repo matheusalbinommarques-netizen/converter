@@ -6,6 +6,33 @@ const os = require('os');
 const CONFIG_DIR = path.join(os.homedir(), '.converter');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 
+const { randomUUID } = require('node:crypto');
+const { optionsFor } = require('../ui/catalog');
+
+function profile(value) {
+  if (typeof value?.name !== 'string' || !value.name.trim() || value.name.trim().length > 64)
+    throw new Error('Informe um nome de até 64 caracteres.');
+  const options = optionsFor(value.kind, value.options);
+  if (options.bitrate) options.bitrate = parseInt(options.bitrate,10);
+  return { id:value.id || randomUUID(), kind:value.kind, name:value.name.trim(), options, pinned:value.pinned === true };
+}
+
+function changeProfile({action, value}) {
+  const config = loadConfig();
+  const list = config.profiles;
+  const index = list.findIndex(p => p.id === value?.id);
+  if ((action === 'delete' || value?.id) && index === -1) throw new Error('Perfil não encontrado.');
+  if (action === 'delete') list.splice(index,1);
+  else if (action === 'save') {
+    const next = profile(value);
+    if (list.some(p => p.id !== next.id && p.name.toLowerCase() === next.name.toLowerCase()))
+      throw new Error('Já existe um perfil com este nome.');
+    if (index < 0) list.push(next);
+    else list[index] = next;
+  } else throw new Error('Operação inválida.');
+  return saveConfig(config).profiles;
+}
+
 const defaultConfig = {
   version: 1,
   // estratégia de saída padrão:
@@ -39,6 +66,11 @@ function normalizeConfig(raw = {}) {
     for (const [kind, options] of Object.entries(config.lastPresets)) {
       presets[kind] = presetOptions(options);
     }
+  }
+  config.profiles = [];
+  for (const entry of Array.isArray(raw?.profiles) ? raw.profiles : []) {
+    if (typeof entry?.id !== 'string' || !entry.id) continue;
+    try { config.profiles.push(profile(entry)); } catch { /* ignorar somente o perfil incompatível */ }
   }
   const last = config.lastPreset;
   if (typeof last?.kind === 'string' && last.kind) {
@@ -83,7 +115,13 @@ function loadConfig() {
 function saveConfig(config) {
   ensureConfigDir();
   const next = normalizeConfig(config);
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), 'utf8');
+  const temp = path.join(CONFIG_DIR, randomUUID()+'.tmp');
+  try {
+    fs.writeFileSync(temp, JSON.stringify(next, null, 2), {encoding:'utf8', flag:'wx'});
+    fs.renameSync(temp, CONFIG_FILE);
+  } finally {
+    fs.rmSync(temp, {force:true});
+  }
   return next;
 }
 
@@ -100,10 +138,13 @@ function updateConfig(patch) {
  */
 function rememberLastPreset(kind, options) {
   if (typeof kind !== 'string' || !kind) return;
-  return updateConfig({
+  try { return updateConfig({
     lastPreset: { kind, options },
     lastPresetUpdatedAt: new Date().toISOString(),
-  }).lastPreset;
+  }).lastPreset; } catch (error) {
+    console.warn("Não foi possível lembrar os ajustes.", error.code);
+    return null;
+  }
 }
 
 /**
@@ -118,6 +159,7 @@ function getLastPreset(kind) {
 }
 
 module.exports = {
+  changeProfile,
   CONFIG_DIR,
   CONFIG_FILE,
   loadConfig,

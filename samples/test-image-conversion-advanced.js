@@ -1,3 +1,4 @@
+require('./profile');
 // samples/test-image-conversion-advanced.js
 const path = require('path');
 const { convertImageWithOptions } = require('../core/conversionService');

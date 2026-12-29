@@ -1,3 +1,4 @@
+require('./profile');
 // samples/test-video-conversion.js
 const path = require('path');
 const { extractAudioAsMp3 } = require('../core/videoConversionService');

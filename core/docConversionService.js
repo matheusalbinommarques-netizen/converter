@@ -4,13 +4,11 @@
 const fs = require('fs/promises');
 const path = require('path');
 const os = require('os');
-const { execFile } = require('child_process');
-const { promisify } = require('util');
 const { pathToFileURL } = require('url');
 const { runWithStagedOutputs, withTemporaryDirectory } = require('../infra/outputService');
 const { LIBREOFFICE_EXE } = require('../infra/binaryPaths');
 
-const execute = promisify(execFile);
+const runner = require('../infra/processRunner');
 const filters = {
   'docx-pdf': 'pdf:writer_pdf_Export',
   'pptx-pdf': 'pdf:impress_pdf_Export',
@@ -51,7 +49,7 @@ async function convertDocument(kind, inputPath, options = {}) {
       if (kind === 'pdf-docx') args.push('--infilter=writer_pdf_import');
       args.push('--convert-to', filters[kind], '--outdir', outputDir, path.resolve(inputPath));
       try {
-        await execute(LIBREOFFICE_EXE, args, { windowsHide: true });
+        await runner.runProcess(LIBREOFFICE_EXE, args, { stage:'Convertendo documento' });
       } catch (err) {
         if (err.code === 'ENOENT') throw new Error('LibreOffice indisponível. Verifique a instalação do conversor.');
         throw new Error('Falha ao executar o LibreOffice. ' + err.message);

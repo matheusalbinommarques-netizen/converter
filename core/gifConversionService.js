@@ -17,13 +17,7 @@ async function videoToGif(inputPath, options = {}) {
   }
 
   const ext = path.extname(inputPath).toLowerCase();
-  const allowedInputs = ['.mp4', '.mkv', '.avi', '.mov', '.webm'];
-
-  if (!allowedInputs.includes(ext)) {
-    throw new Error(
-      `Formato de entrada não suportado para GIF: ${ext}. Use um destes: ${allowedInputs.join(', ')}`
-    );
-  }
+  if (!require('../ui/catalog').accepts('video-gif', inputPath)) throw new Error('Formato de entrada não suportado: ' + ext);
 
   const width =
     options.width && Number.isFinite(options.width)
@@ -37,7 +31,7 @@ async function videoToGif(inputPath, options = {}) {
 
   return convertVideoToGif(inputPath, {
     width,
-    fps,
+    fps, startSec:options.startSec, endSec:options.endSec,
     outputDir: resolveOutputDir('video-gif', options.outputDir),
   });
 }

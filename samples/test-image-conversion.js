@@ -1,3 +1,4 @@
+require('./profile');
 // samples/test-image-conversion.js
 const path = require('path');
 const { convertPngToJpeg } = require('../core/conversionService');

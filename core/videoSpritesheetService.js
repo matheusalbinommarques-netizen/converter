@@ -21,14 +21,7 @@ async function videoToSpritesheet(inputPath, options = {}) {
   }
 
   const ext = path.extname(inputPath).toLowerCase();
-  const allowedInputs = ['.mp4', '.mkv', '.avi', '.mov', '.webm'];
-
-  if (!allowedInputs.includes(ext)) {
-    throw new Error(
-      `Formato de entrada não suportado para vídeo→spritesheet: ${ext}. ` +
-        `Use um destes: ${allowedInputs.join(', ')}`
-    );
-  }
+  if (!require('../ui/catalog').accepts('video-spritesheet', inputPath)) throw new Error('Formato de entrada não suportado: ' + ext);
 
   const outputDir = options.outputDir || getOutputDirForKind('video-spritesheet');
   const outputName = options.outputName || path.parse(inputPath).name + '_sheet';

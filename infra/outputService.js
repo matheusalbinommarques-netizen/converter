@@ -42,65 +42,9 @@ function getBaseOutputDir() {
   return baseDir;
 }
 
-/**
- * Dado o tipo de conversão (kind), retorna o nome da subpasta
- * dentro de "Mídias convertidas".
- *
- * Mapeamento:
- * - image                → Imagens convertidas
- * - pdf-image            → Imagens convertidas (páginas do PDF viram imagens)
- * - pptx-image           → Imagens convertidas (slides em imagens)
- * - xlsx-image           → Imagens convertidas (planilhas em imagens)
- * - image-svg            → Imagens convertidas (bitmap -> SVG)
- * - video-gif            → Gifs criados
- * - video-mp3            → Videos e audios criados
- * - audio-convert        → Videos e audios criados (áudios reprocessados)
- * - video-convert        → Videos e audios criados (vídeos reprocessados)
- * - spritesheet          → Spritesheets criados
- * - video-spritesheet    → Spritesheets criados
- * - spritesheet-video    → Videos e audios criados   (gera vídeo)
- * - image-pdf            → PDFs criados
- * - docx-pdf             → PDFs criados
- * - pptx-pdf             → PDFs criados
- * - xlsx-pdf             → PDFs criados
- * - pdf-docx             → DOCX criados
- * - default / outros     → Midias diversas
- */
+const { modes } = require('../ui/catalog');
 function getSubfolderNameForKind(kind) {
-  switch (kind) {
-    case 'image':
-    case 'pdf-image':
-    case 'pptx-image':
-    case 'xlsx-image':
-    case 'image-svg':
-      return 'Imagens convertidas';
-
-    case 'video-gif':
-      return 'Gifs criados';
-
-    case 'video-mp3':
-    case 'audio-convert':
-    case 'video-convert':
-    case 'spritesheet-video': // vídeos reconstruídos a partir de spritesheet
-      // ASCII para evitar problema no ffmpeg com acentos no Windows
-      return 'Videos e audios criados';
-
-    case 'spritesheet':
-    case 'video-spritesheet':
-      return 'Spritesheets criados';
-
-    case 'image-pdf':
-    case 'docx-pdf':
-    case 'pptx-pdf':
-    case 'xlsx-pdf':
-      return 'PDFs criados';
-
-    case 'pdf-docx':
-      return 'DOCX criados';
-
-    default:
-      return 'Midias diversas';
-  }
+  return modes[kind]?.folder || 'Midias diversas';
 }
 
 /**
@@ -211,7 +155,8 @@ async function publishFile(source, target) {
   }
 }
 
-async function publishOutputs(dir, staging, files) {
+async function publishOutputs(dir, staging, files, {plannedName, conflict}, kind) {
+  if (plannedName != null) validateOutputName(plannedName);
   if (!Array.isArray(files) || !files.length) {
     throw new Error('O conversor não gerou nenhum arquivo.');
   }
@@ -234,7 +179,7 @@ async function publishOutputs(dir, staging, files) {
 
   for (let attempt = 1; ; attempt++) {
     const suffix = attempt === 1 ? '' : ' (' + attempt + ')';
-    const destination = nested ? path.join(dir, path.basename(folder) + suffix) : dir;
+    const destination = nested ? path.join(dir, (plannedName || path.basename(folder)) + suffix) : dir;
     const published = [];
     let createdFolder = false;
     try {
@@ -245,7 +190,13 @@ async function publishOutputs(dir, staging, files) {
       }
       for (const [index, source] of files.entries()) {
         const { base, name, ext } = names[index];
-        const target = path.join(destination, nested ? base : name + suffix + ext);
+        const target = path.join(destination, nested ? (plannedName && base.startsWith(path.basename(folder)+'_page-')
+          ? plannedName + base.slice(path.basename(folder).length) : base) : (plannedName || name) + suffix + ext);
+        if(kind==='atlas' && ext==='.json'){
+          const atlas=JSON.parse(await fs.promises.readFile(source,'utf8'));
+          atlas.meta.image=path.basename(published[0]);
+          await fs.promises.writeFile(source,JSON.stringify(atlas,null,2));
+        }
         await publishFile(source, target);
         published.push(target);
       }
@@ -256,6 +207,7 @@ async function publishOutputs(dir, staging, files) {
       for (const target of published) await fs.promises.unlink(target);
       if (createdFolder) await fs.promises.rmdir(destination);
       if (err.code !== 'EEXIST' && err.code !== 'EISDIR') throw err;
+      if (conflict === 'fail') throw Error('Nome já utilizado no destino. Altere o nome ou escolha numerar.');
     }
   }
 }
@@ -276,7 +228,7 @@ async function runWithStagedOutputs(kind, options, convert) {
     activeOptions.add(staged);
     try {
       const files = await convert(staged);
-      return await publishOutputs(dir, staging, files);
+      return await publishOutputs(dir, staging, files, options, kind);
     } finally {
       activeOptions.delete(staged);
     }

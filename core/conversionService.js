@@ -26,11 +26,7 @@ async function convertImageWithOptions(inputPath, options = {}) {
   }
 
   const ext = path.extname(inputPath).toLowerCase();
-  const allowedInput = ['.png', '.jpg', '.jpeg', '.webp'];
-
-  if (!allowedInput.includes(ext)) {
-    throw new Error(`Formato de entrada não suportado: ${ext}. Use um destes: ${allowedInput.join(', ')}`);
-  }
+  if (!require('../ui/catalog').accepts('image', inputPath)) throw new Error('Formato de entrada não suportado: ' + ext);
 
   return convertImage(inputPath, options);
 }

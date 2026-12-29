@@ -1,3 +1,4 @@
+require('./profile');
 // samples/test-spritesheet.js
 const { buildSpritesheetFromImages } = require('../core/spriteService');
 
