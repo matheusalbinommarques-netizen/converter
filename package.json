@@ -21,6 +21,10 @@
     "test-queue": "node samples/test-queue.js",
     "test-config": "node samples/test-config.js",
     "test-mvp": "node samples/test-mvp-conversions.js",
+    "sign:prepare": "node scripts/signing.cjs prepare",
+    "sign:package": "node scripts/signing.cjs package",
+    "sign:finish": "node scripts/signing.cjs finish",
+    "test:signing": "powershell.exe -NoProfile -NonInteractive -File scripts/test-signing.ps1",
     "dist:signed": "electron-builder --config scripts/signed-public-build.cjs --win --x64 --publish never && powershell.exe -NoProfile -File scripts/check-signature.ps1 -PublicBuild",
     "verify:dist": "node scripts/check-build.cjs --installer && npm run test:ui -- --bundle && npm run test:bundle",
     "pretest": "node scripts/prepare-gs.cjs",
@@ -34,7 +38,7 @@
     "url": "git+https://github.com/matheusalbinommarques-netizen/converter.git"
   },
   "keywords": [],
-  "author": "",
+  "author": "Universal Converter contributors",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {
@@ -54,6 +58,7 @@
     "ffmpeg-static": "^5.3.0",
     "ffprobe-static": "^3.1.0",
     "phaser": "3.90.0",
+    "resedit": "1.7.2",
     "typescript": "5.9.3"
   },
   "build": {

@@ -6,12 +6,13 @@ const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const {collect,ready,targets}=require('./acquire.cjs');
 const pkg=require('../package.json');
-const target='public';
+const target=process.argv.includes('--signpath')?'signpath':process.argv.includes('--test-signing')?'assinatura-teste':'public';
 const dir=path.resolve(__dirname,'../dist',target);
 const archive=path.join(dir,pkg.build.win.artifactName.replace('$'+'{version}',pkg.version));
 const run=(file,args,options={})=>execFileSync(file,args,{stdio:'inherit',windowsHide:true,timeout:1200000,...options});
 
 async function main(){
+  if(target==='signpath') run('powershell.exe',['-NoProfile','-NonInteractive','-File','scripts/check-signature.ps1','-SignPath']);
   const root=fs.mkdtempSync(path.join(dir,'verification-'));
   const app=path.join(root,'aplicação');
   const resources=path.join(app,'resources');
