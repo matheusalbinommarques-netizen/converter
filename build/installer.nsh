@@ -1,0 +1,25 @@
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.jpg\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.jpeg\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.png\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.webp\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.mp4\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.mkv\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.avi\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.mov\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.webm\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.mp3\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.wav\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.ogg\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.flac\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.aac\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.m4a\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.wma\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.pdf\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.docx\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.pptx\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.xlsx\shell\UniversalConverter"
+    DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.gif\shell\UniversalConverter"
+  ${endIf}
+!macroend

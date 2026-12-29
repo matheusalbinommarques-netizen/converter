@@ -1,0 +1,32 @@
+{
+  "office": {
+    "version": "26.2.7",
+    "url": "https://download.documentfoundation.org/libreoffice/stable/26.2.7/win/x86_64/LibreOffice_26.2.7_Win_x86-64.msi",
+    "sha256": "480fecf759fc6393bd614fbf43753eb95a8198fc1a065d41b727e3b664cd1e59",
+    "license": "MPL-2.0 e componentes com termos próprios"
+  },
+  "ffmpeg": {
+    "version": "9.1",
+    "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build-shared.7z",
+    "sha256": "6bc6f09cd4379ed914489728044c1e0115861a9d47f7a1c07d71b8bec02708d7",
+    "license": "GPL-3.0"
+  },
+  "ghostscript": {
+    "version": "10.06.0",
+    "source": "bin/win/gs",
+    "files": {
+      "gswin64c.exe": "4a05b30cf28973cd0883c0d526379372f8d49a6aeddd2de2ca34bd889d27a08e",
+      "gsdll64.dll": "2e6ce65a6a664f37ef44984f57d7771c05102d6061dad6e6b84980151f68e334"
+    },
+    "release": "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/tag/gs10060",
+    "sourceArchiveSha256": "64352648c2c081c8a9fb1a12dc1965e01ead7c57f58b72d1b54f6ef1cef3c561",
+    "license": "AGPL-3.0 / comercial"
+  },
+  "ocr": {
+    "version": "1.0.0",
+    "source": "@tesseract.js-data/por/4.0.0_best_int/por.traineddata.gz",
+    "url": "https://github.com/naptha/tessdata",
+    "sha256": "dacebc1386ddaaf8389f81094236cca0d690897cde693d48cbdaa881c86e2b4c",
+    "license": "Modelo Tessdata Best (Apache-2.0), pacote npm (MIT)"
+  }
+}
