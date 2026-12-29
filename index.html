@@ -3,13 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src uc-media:; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Universal Converter</title>
   <link rel="icon" href="logo/converter.svg">
   <link rel="stylesheet" href="ui/app.css">
   <script defer src="ui/catalog.js"></script>
   <script defer src="ui/icons.js"></script>
-  <script defer src="ui/renderer.js"></script>
+  <script defer src="core/sheetGrid.js"></script>
+  <script defer src="ui/sheetPreview.js"></script>
+  <script defer src="ui/batches.js"></script>
+  <script type="module" src="ui/renderer.js"></script>
 </head>
 <body>
   <aside id="sidebar">
@@ -22,6 +25,7 @@
       <div id="categories"></div>
     </nav>
     <div class="lower">
+      <button id="restore" hidden title="Recuperar fila"><i data-icon="rotate-cw"></i><span>Recuperar fila</span></button>
       <button id="preferences" title="Preferências"><i data-icon="settings"></i><span>Preferências</span></button>
       <button id="help" title="Ajuda e atalhos (F1)"><i data-icon="circle-help"></i><span>Ajuda e atalhos</span></button>
       <div class="divider"></div>
@@ -33,6 +37,7 @@
     <header>
       <h1 id="title">Nova conversão</h1>
       <div class="right">
+        <button id="automation" class="text-btn" title="Fluxos e monitoramento"><i data-icon="folder-open"></i>Fluxos</button>
         <span class="privacy" title="A conversão acontece neste computador"><i data-icon="shield-check"></i>Processamento local</span>
         <button class="icon-btn" id="theme" title="Usar tema escuro" aria-label="Usar tema escuro"><i data-icon="moon"></i></button>
       </div>
@@ -47,19 +52,34 @@
             <span class="pick"><i data-icon="plus"></i>Selecionar arquivos</span>
             <span class="shortcut">ou pressione <kbd>Ctrl</kbd><kbd>O</kbd></span>
           </button>
+          <button id="folder-pick" class="text-btn"><i data-icon="folder-open"></i>Adicionar pasta</button>
           <section id="selection" class="panel" hidden>
-            <div class="list-header"><h2 id="file-count">Arquivos</h2><button id="add" class="text-btn"><i data-icon="plus"></i>Adicionar</button><button class="icon-btn" id="remove-all" title="Remover todos da seleção" aria-label="Remover todos da seleção"><i data-icon="trash-2"></i></button></div>
+            <div class="list-header"><h2 id="file-count">Arquivos</h2><button id="view-toggle" class="text-btn" hidden>Lista</button><button id="folder-add" class="icon-btn" title="Adicionar pasta" aria-label="Adicionar pasta"><i data-icon="folder-open"></i></button><button id="add" class="text-btn"><i data-icon="plus"></i>Adicionar</button><button class="icon-btn" id="remove-all" title="Remover todos da seleção" aria-label="Remover todos da seleção"><i data-icon="trash-2"></i></button></div>
             <div id="file-list" class="scrollable"></div>
+            <div id="media-view" hidden></div>
+            <div id="trace-view" hidden></div>
+            <div id="result-view" hidden></div>
+            <div id="pages-view" hidden></div>
+            <div id="sheet-preview" hidden>
+              <div class="sheet-stage"><canvas aria-label="Grade de recorte da spritesheet"></canvas></div>
+              <div id="sheet-summary" role="status"></div>
+            </div>
             <div id="selection-info"></div>
           </section>
         </div>
         <section id="quick">
           <div class="section-head"><h2>Conversões rápidas</h2><button class="text-btn" id="all-modes">Ver todas<i data-icon="chevron-right"></i></button></div>
+          <div id="favorites" hidden></div>
           <div id="shortcuts"></div>
         </section>
       </section>
       <section class="panel inspector" aria-label="Ajustes de saída">
-        <div class="panel-title"><i data-icon="sliders-horizontal"></i><h2>Configurações</h2><button class="icon-btn" id="reset" title="Restaurar ajustes desta conversão" aria-label="Restaurar ajustes desta conversão"><i data-icon="rotate-ccw"></i></button></div>
+        <div class="panel-title"><i data-icon="sliders-horizontal"></i><h2>Configurações</h2><button class="text-btn" id="profiles">Meus perfis</button><button class="icon-btn" id="reset" title="Restaurar ajustes desta conversão" aria-label="Restaurar ajustes desta conversão"><i data-icon="rotate-ccw"></i></button></div>
+        <div id="settings-tabs" class="segments" role="group" aria-label="Seções dos ajustes">
+          <button data-tab="basic" aria-pressed="true">Básico</button>
+          <button data-tab="extra" aria-pressed="false">Avançado</button>
+          <button data-tab="dest" aria-pressed="false">Destino</button>
+        </div>
         <div class="options scrollable">
           <div class="field">
             <label for="mode">Tipo de conversão</label>
@@ -67,10 +87,18 @@
           </div>
           <div id="preset-field" class="field" hidden><label for="preset">Perfil</label><div class="select-wrap"><select id="preset" class="control"></select><i data-icon="chevron-down"></i></div></div>
           <div id="fields"></div>
+          <section id="destination-settings" hidden>
+            <div class="field"><label for="prefix">Prefixo</label><input class="control" id="prefix" maxlength="70" placeholder="Ex. site-"></div>
+            <div class="field"><label for="suffix">Sufixo</label><input class="control" id="suffix" maxlength="70" placeholder="Ex. -pronto"></div>
+            <label class="toggle">Usar nome original<input type="checkbox" id="original" checked></label>
+            <label class="toggle">Numerar em sequência<input type="checkbox" id="sequence"></label>
+            <div class="field"><label for="conflict">Se o nome já existir</label><select id="conflict" class="control"><option value="number">Numerar a nova saída</option><option value="fail">Interromper o item e avisar</option></select></div>
+            <div id="name-review" role="status"></div>
+          </section>
           <p id="hint" hidden></p>
         </div>
         <div class="output">
-          <div class="field">
+          <div class="field" id="folder-field">
             <div class="line"><label for="destination">Pasta de saída</label><button id="auto-folder" class="text-btn" hidden>Usar padrão</button></div>
             <button id="destination" class="control"><i data-icon="folder"></i><span id="folder-name"></span><i data-icon="folder-open"></i></button>
           </div>
@@ -87,7 +115,7 @@
           <button id="clear" class="text-btn"><i data-icon="trash-2"></i>Limpar finalizadas</button>
         </div>
       </div>
-      <div id="paused" role="status" hidden>Fila pausada. O arquivo em andamento será concluído. Os próximos aguardam a retomada.</div>
+      <div id="paused" role="status" hidden>Fila pausada. As conversões em andamento serão concluídas. Os próximos aguardam a retomada.</div>
       <div class="panel" id="jobs">
         <div id="job-list" class="scrollable"></div>
         <div id="empty">

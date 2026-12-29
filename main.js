@@ -6,12 +6,57 @@ const { QueueManager } = require('./core/queueManager');
 const { createTask } = require('./core/taskTypes');
 const { rememberLastPreset, getLastPreset } = require('./core/configService');
 const { getSubfolderNameForKind, withTemporaryDirectory } = require('./infra/outputService');
-const { modes, grouped, accepts, extensions, optionsFor } = require('./ui/catalog');
+const { modes, accepts, extensions, optionsFor } = require('./ui/catalog');
 
+const config = require('./core/configService');
+const {plan,scan}=require('./core/batchPlan');
+const explorer=require('./infra/explorer');
+let launchQueue=[],loaded=false,launchTimer;
+function collectLaunch(args){
+  const payload=explorer.parse(args,config.loadConfig().profiles);
+  if(!payload) return;
+  launchQueue.push(payload);
+  sendLaunches();
+}
+function sendLaunches(){
+  if(!loaded || !launchQueue.length) return;
+  clearTimeout(launchTimer);
+  launchTimer=setTimeout(async()=>{
+    const groups=new Map();
+    for(const item of launchQueue.splice(0)){
+      const key=JSON.stringify([item.kind,item.options]);
+      if(!groups.has(key)) groups.set(key,{...item,paths:[]});
+      groups.get(key).paths.push(...item.paths);
+    }
+    for(const {kind,options,paths} of groups.values()){
+      const files=await registerFiles(paths);
+      mainWindow?.webContents.send('explorer-selection',{kind,options,files});
+    }
+  },450);
+}
 const queueManager = new QueueManager();
+const recovery = new (require('./core/recovery').Recovery)();
+const initialLimit = config.loadConfig().parallelImages;
+if ([1,2,3,4].includes(initialLimit)) queueManager.setParallel(initialLimit);
+for (const event of ['started','completed','cancelled','failed']) {
+  queueManager.on('task-'+event,task=>recovery.update(task));
+}
+const inputFolders=new Set();
+let scanning;
+handle('parallel', n=>{
+  queueManager.setParallel(n);
+  config.updateConfig({parallelImages:n});
+  return n;
+});
 const source = path.join(__dirname, 'index.html');
 const approvedFiles = new Set();
 const approvedFolders = new Set();
+handle('media-preview',require('./infra/mediaPreview')(require('electron'),approvedFiles));
+handle('trace-preview',async ({file,options})=>{
+  if(!approvedFiles.has(file) || !accepts('trace',file)) throw Error('Selecione uma imagem.');
+  const svg=await require('./core/trace').trace(file,optionsFor('trace',options));
+  return 'data:image/svg+xml;base64,'+Buffer.from(svg).toString('base64');
+});
 const active = t => ['pending', 'running'].includes(t.status);
 let mainWindow;
 let quitWhenIdle = false;
@@ -79,6 +124,7 @@ async function registerFiles(paths) {
     result.push(...await Promise.all(slice.map(async file => {
       const info = await fs.stat(file).catch(() => null);
       if (info?.isFile()) approvedFiles.add(file);
+      if (info?.isDirectory()) { inputFolders.add(file); return {path:file,directory:true,size:null}; }
       return { path: file, size: info?.isFile() ? info.size : null };
     })));
   }
@@ -94,6 +140,20 @@ handle('choose-files', async kind => {
   return result.canceled ? [] : registerFiles(result.filePaths);
 });
 handle('files-dropped', registerFiles);
+handle('choose-folder',async()=>{
+  const result=await dialog.showOpenDialog(mainWindow,{title:'Adicionar pasta',properties:['openDirectory','multiSelections']});
+  return result.canceled ? [] : registerFiles(result.filePaths);
+});
+handle('scan-cancel',()=>scanning?.abort());
+handle('scan-folder',async({paths,recursive})=>{
+  if(scanning || !paths.every(p=>inputFolders.has(p))) throw Error('Selecione as pastas novamente.');
+  scanning=new AbortController();
+  try {
+    const result=await scan(paths,recursive===true,scanning.signal,n=>mainWindow?.webContents.send('scan-count',n));
+    for(const file of result.files) if(extensions.includes(path.extname(file.path).slice(1).toLowerCase())) approvedFiles.add(file.path);
+    return result;
+  } finally {scanning=null;}
+});
 handle('pick-output', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
     title: 'Escolher pasta de saída', properties: ['openDirectory', 'createDirectory'],
@@ -125,14 +185,23 @@ handle('file-preview', async file => {
   } catch { return null; }
 });
 
-let comparing = false;
-handle('compare-image', async ({file,options}) => {
+handle('pdf-pages',files=>{
+  if(!Array.isArray(files) || !files.every(file=>approvedFiles.has(file) && accepts('pdf-organize',file)))
+    throw Error('Selecione os documentos novamente.');
+  return require('./core/pdfTools').thumbnails(files);
+});
+let comparison=Promise.resolve();
+handle('compare-image', payload=>{
+  const result=comparison.then(()=>compare(payload));
+  comparison=result.catch(()=>{});
+  return result;
+});
+async function compare({file,options}) {
   if (!approvedFiles.has(file) || !accepts('image',file)) throw new Error('Selecione uma imagem primeiro.');
-  if (comparing) throw new Error('Aguarde a prévia anterior terminar.');
+
   const checked = optionsFor('image',options);
   const sharp = imageEngine();
-  comparing = true;
-  try {
+
     const meta = await sharp(file).metadata();
     if (meta.pages > 1 || meta.width * meta.height > 24000000) {
       throw new Error('A comparação aceita imagens estáticas de até 24 megapixels. Você pode converter normalmente.');
@@ -142,37 +211,170 @@ handle('compare-image', async ({file,options}) => {
       return 'data:image/png;base64,' + bytes.toString('base64');
     };
     return await withTemporaryDirectory(app.getPath('temp'), async outputDir => {
-      const output = await require('./infra/imageConverter').convertImage(file,{ ...checked,outputDir });
+      const result = await require('./infra/imageConverter').convertImage(file,{ ...checked,outputDir });
+      const output=result.file || result;
       const {width,height} = await sharp(output).metadata();
       return {
-        original: await preview(file), converted: await preview(output), width, height,
+        warning:result.warning, original: await preview(file), converted: await preview(output), width, height,
         before: (await fs.stat(file)).size, after: (await fs.stat(output)).size,
       };
     });
-  } finally { comparing = false; }
+}
+
+handle('sheet-preview', file => {
+  if (!approvedFiles.has(file) || !accepts('spritesheet-video', file))
+    throw new Error('Selecione uma spritesheet primeiro.');
+  return require('./core/spritesheetToVideoService').inspectSheet(file, true);
 });
 
-handle('enqueue-tasks', ({ kind, filePaths, options, outputDir, remember = true }) => {
+const {flows,changeFlow}=require('./core/workflows');
+const updates=new (require('./infra/updates').Updates)({
+  folder:path.join(app.getPath('userData'),'updates'),local:app.getVersion(),
+  busy:()=>queueManager.isProcessing || queueManager.queue.some(active) || Boolean(monitor.current),
+});
+function updateStatus(){
+  const cfg=config.loadConfig();
+  return {...updates.status,automatic:cfg.automaticUpdates===true,deferred:cfg.deferUpdates>Date.now()};
+}
+handle('update',async ({action,enabled})=>{
+  if(action==='auto') config.updateConfig({automaticUpdates:enabled===true});
+  else if(action==='later') config.updateConfig({deferUpdates:Date.now()+86400000});
+  else if(action==='check') await updates.check();
+  else if(action==='download') await updates.download();
+  else if(action==='install'){await updates.install();app.quit();}
+  return updateStatus();
+});
+async function autoUpdate(){
+  const {automatic,deferred}=updateStatus();
+  if(!app.isPackaged || !automatic || deferred) return;
+  const status=await updates.check();
+  if(!status.version || status.ready || !updateStatus().automatic || updateStatus().deferred) return;
+  try{await updates.download();}
+  catch(e){updates.status.message=e.message;}
+  if(mainWindow && !mainWindow.isDestroyed() && updateStatus().automatic && !updateStatus().deferred)
+    mainWindow.webContents.send('update-status',updateStatus());
+}
+const monitor=new (require('./core/folderMonitor').FolderMonitor)(async (files,watch,stale)=>{
+  for(const file of files) approvedFiles.add(file);
+  await prepare({kind:'image',flowId:watch.flow.id,filePaths:files,outputDir:watch.output,remember:false},false,stale);
+});
+app.on('before-quit',()=>monitor.stop());
+handle('flows',payload=>{
+  if(payload.action==='delete' && monitor.current?.flow.id===payload.id) throw Error('Pare o monitoramento antes de excluir o fluxo.');
+  return changeFlow(payload);
+});
+handle('monitor',async ({action,id})=>{
+  if(updates.installing) throw Error('Atualização em andamento.');
+  if(action==='start'){
+    const flow=flows().find(f=>f.id===id);
+    if(!flow) throw Error('Escolha um fluxo.');
+    const choose=async title=>{
+      const result=await dialog.showOpenDialog(mainWindow,{title,properties:['openDirectory','createDirectory']});
+      return result.canceled ? null : result.filePaths[0];
+    };
+    const input=await choose('Pasta de entrada · apenas novos arquivos');
+    if(!input) return monitor.current;
+    const output=await choose('Pasta independente para os resultados');
+    if(!output) return monitor.current;
+    const watch=await monitor.start(input,output,flow);
+    approvedFolders.add(watch.output);
+  } else if(action==='stop') monitor.stop();
+  else if(action==='pause' && monitor.current) monitor.current.paused=!monitor.current.paused;
+  return monitor.current;
+});
+async function prepare({ kind, filePaths, options, outputDir, rename, pageOrder, retryIds, flowId, remember = true }, preview=false,stale) {
+  let flowName;
+  if(flowId){
+    const flow=flows().find(f=>f.id===flowId);
+    if(!flow || kind!=='image') throw Error('Fluxo incompatível.');
+    options=flow.options;
+    rename=flow.rename;
+    flowName=flow.name;
+  }
   if (!Object.hasOwn(modes, kind) || !Array.isArray(filePaths) || !filePaths.length ||
       !filePaths.every(p => approvedFiles.has(p) && accepts(kind, p))) {
     throw new Error('Confira se os arquivos são compatíveis com a conversão.');
   }
   if (outputDir && !approvedFolders.has(outputDir)) throw new Error('Escolha novamente a pasta de saída.');
   const checked = optionsFor(kind, options);
+  const paths = Array.from(new Set(filePaths));
+  const plans = await plan(kind,paths,checked,rename,outputDir);
+  if(preview) return plans;
+  if(retryIds) {
+    const prior=new Map(queueManager.queue.map(t=>[t.id,t]));
+    for(const [i,planned] of plans.entries()){
+      const old=prior.get(retryIds[i]);
+      if(!old || kind!==old.kind || planned.inputPaths.some((p,k)=>old.inputPaths[k]!==p))
+        throw Error('A tarefa original não está mais disponível.');
+      planned.plannedName=old.options.plannedName;
+      planned.conflict=old.options.conflict;
+      flowName=old.options.flowName;
+    }
+  }
+  if (kind === 'spritesheet-video') {
+    const { inspectSheet } = require('./core/spritesheetToVideoService');
+    const { resolveGrid } = require('./core/sheetGrid');
+    for (const file of paths) {
+      try { resolveGrid(await inspectSheet(file), checked); }
+      catch (error) { throw new Error(path.basename(file) + ' · ' + error.message); }
+    }
+  }
   if (remember) {
-    try { rememberLastPreset(kind, checked); }
+    // A geometria se refere à folha escolhida e não deve passar à próxima.
+    const preset = kind === 'spritesheet-video' ? { fps: checked.fps } : checked;
+    const {startSec,endSec,...reusable}=preset;
+    try { rememberLastPreset(kind, reusable); }
     catch (error) { console.warn('Não foi possível salvar os ajustes.', error.message); }
   }
-  const paths = Array.from(new Set(filePaths));
-  const groups = grouped(kind) ? [paths] : paths.map(p => [p]);
-  const tasks = groups.map(inputPaths => createTask({
-    kind, inputPaths, options: { ...checked, ...(outputDir ? { outputDir } : {}) },
+  const batchId = require('node:crypto').randomUUID();
+  const tasks = plans.map(({inputPaths,plannedName,conflict}) => createTask({
+    batchId, kind, inputPaths, options:{...checked,plannedName,conflict,flowName,...(outputDir ? {outputDir} : {}),
+      ...(kind==='pdf-organize' ? {pageOrder}: {})},
   }));
+  if(stale?.()) throw Error('Monitoramento interrompido.');
+  if(updates.installing) throw Error('Atualização em andamento.');
+  recovery.add(tasks);
   for (const task of tasks) queueManager.addTask(task);
   return tasks;
+}
+handle('plan',payload=>prepare(payload,true));
+handle('enqueue-tasks',payload=>prepare(payload));
+handle('recover',async({action,id})=>{
+  const jobs=recovery.saved.filter(t=>action==='discard' || (action==='resume' ? t.status==='pending' : t.id===id));
+  if(updates.installing) throw Error('Atualização em andamento.');
+  if(action==='discard'){recovery.dismiss(jobs.map(t=>t.id));return;}
+  for(const job of jobs){
+    if(job.options.outputDir) {
+      if(!path.isAbsolute(job.options.outputDir)) throw Error('Destino inválido.');
+      approvedFolders.add(job.options.outputDir);
+    }
+    const files=await registerFiles(job.inputPaths);
+    if(action==='review') {
+      recovery.dismiss([job.id]);
+      return {job,files};
+    }
+    if(action!=='resume') throw Error('Escolha uma ação de recuperação.');
+    const task=createTask(job);
+    task.id=job.id;
+    recovery.saved=recovery.saved.filter(t=>t.id!==job.id);
+    queueManager.addTask(task);
+  }
 });
 handle('config-get-last-preset', kind => Object.hasOwn(modes, kind) ? getLastPreset(kind) : null);
+const appDir=process.defaultApp ? __dirname : undefined;
+handle('explorer-toggle', async enabled=>{
+  await explorer.integrate(enabled===true,config.loadConfig().profiles,appDir);
+  config.updateConfig({explorer:enabled===true});
+  return enabled===true;
+});
+handle('explorer-ready',()=>{loaded=true;sendLaunches();});
+handle('profile-change',async payload=>{
+  const profiles=config.changeProfile(payload);
+  if(config.loadConfig().explorer) await explorer.integrate(true,profiles,appDir);
+  return profiles;
+});
 handle('get-session', () => ({
+  flows:flows(),explorer:config.loadConfig().explorer===true, profiles: config.loadConfig().profiles, parallel:queueManager.parallel, recovery:recovery.saved, recoveryError:recovery.unavailable,
   tasks: queueManager.queue, version: app.getVersion(), paused: queueManager.isPaused,
   destinations: Object.fromEntries(Object.keys(modes).map(kind => [kind, getSubfolderNameForKind(kind)])),
 }));
@@ -188,13 +390,7 @@ handle('open-in-folder', async file => {
   await fs.access(file).catch(() => { throw new Error('O arquivo foi removido ou mudou de lugar.'); });
   shell.showItemInFolder(file);
 });
-handle('cancel-pending', id => {
-  const task = queueManager.queue.find(item => item.id === id);
-  if (task?.status !== 'pending') return false;
-  task.status = 'cancelled';
-  forward('task-cancelled', task);
-  return true;
-});
+handle('cancel-task', id => queueManager.cancel(id));
 handle('clear-finished', () => {
   const removed = queueManager.queue.filter(item => !active(item)).map(item => item.id);
   queueManager.queue = queueManager.queue.filter(active);
@@ -205,7 +401,7 @@ function forward(type, task) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send('queue-event', { type, task, paused:queueManager.isPaused });
 }
-for (const name of ['task-added', 'task-started', 'task-completed', 'task-failed']) {
+for (const name of ['task-added', 'task-started', 'task-progress', 'task-cancelled', 'task-completed', 'task-failed']) {
   queueManager.on(name, task => forward(name, task));
 }
 queueManager.on('idle', () => {
@@ -213,9 +409,20 @@ queueManager.on('idle', () => {
   if (quitWhenIdle) app.quit();
 });
 
+if(!app.requestSingleInstanceLock()) app.quit();
+else {
+app.on('second-instance',(_,args)=>{
+  if(mainWindow?.isMinimized()) mainWindow.restore();
+  mainWindow?.focus();
+  collectLaunch(args);
+});
 app.whenReady().then(() => {
+  collectLaunch(process.argv);
   app.setName('Universal Converter');
   app.setAppUserModelId('net.matheus.converter');
   createWindow();
+  setTimeout(autoUpdate,6000).unref();
+  setInterval(autoUpdate,86400000).unref();
 });
+}
 app.on('window-all-closed', () => app.quit());
