@@ -103,7 +103,14 @@ async function test() {
       if (await run(condition)) return;
       await delay(50);
     }
-    throw new Error('Tempo esgotado em ' + condition);
+    const status=await run(`({
+      rows:document.querySelectorAll('#file-list .row').length,
+      busy:document.querySelector('#workspace').inert,
+      modal:document.querySelector('#modal').open,
+      scan:document.querySelector('#modal-body .muted')?.textContent,
+      message:document.querySelector('#message').textContent,
+    })`);
+    throw new Error('Tempo esgotado em ' + condition+' '+JSON.stringify(status));
   };
   const click = selector => run(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const snap = async name => {
@@ -404,9 +411,9 @@ async function test() {
   fs.copyFileSync(samples[0],path.join(folderChoice,'sub','foto.png'));
   fs.writeFileSync(path.join(folderChoice,'nota.txt'),'teste');
   await click('#folder-pick');
-  await until("document.querySelector('#scan-start')");
+  await until("document.querySelector('#modal[open] #scan-start:enabled') && !document.querySelector('#workspace').inert");
   await click('#scan-start');
-  await until("document.querySelectorAll('#file-list .row').length===2");
+  await until("!document.querySelector('#modal').open && document.querySelectorAll('#file-list .row').length===2");
   assert.match(await run("document.querySelector('#message').textContent"),/2 aceitos.*1 ignorados/);
   await until("document.querySelector('.output-name.warning')");
   await click('#file-list .remove');
