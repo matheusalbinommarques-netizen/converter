@@ -24,8 +24,14 @@ test('intervalos de vídeo, GIF e áudio respeitam início, duração e sincroni
   assert(Math.abs(info.streams[0].start_time-info.streams[1].start_time)<.06);
   assert(Math.abs(info.streams[0].duration-info.streams[1].duration)<.06);
   const gif=await videoToGif(src,{...options,fps:10});
-  assert(Math.abs(inspect(gif).format.duration-1.2)<.12);
-  const pixel=await require('sharp')(fs.readFileSync(gif)).resize(1,1).raw().toBuffer();
+  // O FFprobe 4 do npm omite a duração de GIFs. Leia os tempos gravados em cada quadro.
+  const sharp=require('sharp');
+  const bytes=fs.readFileSync(gif);
+  const {pages,delay}=await sharp(bytes,{animated:true}).metadata();
+  assert.equal(delay.length,pages);
+  const durationMs=delay.reduce((sum,ms)=>sum+ms,0);
+  assert(Math.abs(durationMs-1200)<120,'Duração do GIF em ms: '+durationMs);
+  const pixel=await sharp(bytes).resize(1,1).raw().toBuffer();
   assert(pixel[2]>220 && pixel[0]<20,JSON.stringify([...pixel.slice(0,12)]));
   const audio=await extractAudioAsMp3(src,options);
   assert(Math.abs(inspect(audio).format.duration-1.2)<.12);
