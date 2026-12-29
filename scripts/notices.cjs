@@ -34,7 +34,8 @@ module.exports = async function notices({appOutDir}) {
   }
   for (const name of ['versions.json','README.md']) copy(source('node_modules/@img/sharp-win32-x64/'+name),'libvips-'+name);
   for (const name of ['Lucide','Inter']) copy(source('ui/assets/'+name+'-LICENSE.txt'),name+'-LICENSE.txt');
-  copy(source('node_modules/electron/dist/LICENSE'),'electron-LICENSE.txt');
+  // O job de empacotamento pode montar a distribuição sem iniciar o Electron de desenvolvimento.
+  copy(path.join(appOutDir,'LICENSE.electron.txt'),'electron-LICENSE.txt');
   copy(source('scripts/tessdata-LICENSE.txt'),'tessdata-LICENSE.txt');
   copy(source('docs/distribuicao.md'),'LEIA-ME.md');
   const assets = [

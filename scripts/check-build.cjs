@@ -46,6 +46,7 @@ async function check() {
   }
   assert.deepEqual(fs.readFileSync(path.join(resources,'Universal-Converter-LICENSE.txt')),fs.readFileSync(path.join(root,'LICENSE')));
   const notices = path.join(resources,'third-party');
+  assert.deepEqual(fs.readFileSync(path.join(notices,'electron-LICENSE.txt')),fs.readFileSync(path.join(folder,'LICENSE.electron.txt')));
   const inventoryFile = JSON.parse(fs.readFileSync(path.join(notices,'inventory.json')));
   assert.equal(inventoryFile.application,pkg.version);
   assert.equal(JSON.parse(asar.extractFile(archive,'package.json')).version,pkg.version);
