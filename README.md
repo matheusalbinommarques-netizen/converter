@@ -1,16 +1,44 @@
-# Universal Converter
+[![Universal Converter para Windows x64 — conversão de três imagens em WebP](docs/design/universal-converter.png)](https://github.com/matheusalbinommarques-netizen/converter/releases/tag/v1.0.0-beta.4)
 
-Aplicativo gratuito e de código aberto para Windows x64 que converte arquivos no computador. São **26 operações** e **22 perfis padrão**, além dos perfis personalizados, para imagens, áudio, vídeo, documentos e spritesheets.
+[![Verificação do Windows](https://github.com/matheusalbinommarques-netizen/converter/actions/workflows/windows.yml/badge.svg?branch=main&event=push)](https://github.com/matheusalbinommarques-netizen/converter/actions/workflows/windows.yml?query=branch%3Amain)
+[![Beta 4 experimental](https://img.shields.io/badge/Windows_x64-beta_4-6846DE)](https://github.com/matheusalbinommarques-netizen/converter/releases/tag/v1.0.0-beta.4)
+[![Licença ISC](https://img.shields.io/badge/licença-ISC-177662)](LICENSE)
 
-**[Baixar a beta 4 experimental para Windows x64](https://github.com/matheusalbinommarques-netizen/converter/releases/tag/v1.0.0-beta.4)**
+**Universal Converter** é um aplicativo gratuito e de código aberto para Windows x64. Converta fotos em WebP, extraia o áudio de vídeos ou transforme documentos digitalizados em PDFs pesquisáveis com OCR em português. Os arquivos são processados no seu computador.
 
-O aplicativo e o instalador estão **sem assinatura digital**. O Windows pode exibir um aviso de editor desconhecido. Confira o SHA-256 nas notas da versão antes de executar. Teste com cópias dos seus arquivos.
+**[Baixar a beta 4 para Windows x64 · 122,3 MB](https://github.com/matheusalbinommarques-netizen/converter/releases/download/v1.0.0-beta.4/UniversalConverter-Setup-1.0.0-beta.4-x64.exe)** · [Notas da versão e SHA-256](https://github.com/matheusalbinommarques-netizen/converter/releases/tag/v1.0.0-beta.4) · [Guia visual](docs/design/README.md) · [Enviar feedback](https://github.com/matheusalbinommarques-netizen/converter/issues/new/choose)
 
-Na primeira abertura, [prepare os componentes](docs/distribuicao.md) com um download de cerca de 512 MB ou use uma pasta preparada antes. Reserve 4 GB livres. Depois, as 26 operações funcionam offline.
+> [!WARNING]
+> **Beta experimental sem assinatura digital.** O Windows pode mostrar um aviso de editor desconhecido. Confira o SHA-256 antes de executar o instalador e teste com cópias dos seus arquivos.
 
-![Tela inicial do Universal Converter](docs/design/claro.png)
+<details>
+<summary>Como conferir o instalador no PowerShell</summary>
 
-[Ver tema escuro](docs/design/escuro.png) · [Comparar imagem](docs/design/comparacao.png) · [Atividade](docs/design/atividade.png) · [Guia visual e atalhos](docs/design/README.md) · [Desempenho e instalação](docs/design/desempenho.md)
+Na pasta do download, execute o comando abaixo.
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\UniversalConverter-Setup-1.0.0-beta.4-x64.exe'
+```
+
+Compare o resultado com o [SHA-256 publicado](https://github.com/matheusalbinommarques-netizen/converter/releases/download/v1.0.0-beta.4/SHA256SUMS.txt). Se o valor for diferente, descarte o arquivo.
+
+</details>
+
+## Primeira abertura
+
+Reserve **4 GB livres**. Escolha **Baixar e verificar** para obter cerca de 512 MB diretamente dos fornecedores. Para usar uma máquina desconectada, leve os [componentes preparados em outro computador](#instalador-para-distribuição) e escolha **Escolher pasta offline**. Após o preparo, as **26 operações** funcionam offline.
+
+## Experimente em um minuto
+
+1. Arraste algumas fotos JPG ou PNG para a janela e selecione **Converter imagem**.
+2. Escolha o perfil **WebP otimizado** e clique em **Comparar** para conferir o tamanho e a qualidade.
+3. Pressione **Ctrl + Enter** para converter o lote. Em **Atividade**, abra a pasta com os resultados.
+
+| [Comparar imagem](docs/design/comparacao.png) | [Acompanhar o lote](docs/design/atividade.png) |
+| --- | --- |
+| [![Comparação do original com a saída WebP](docs/design/comparacao.png)](docs/design/comparacao.png) | [![Fila de conversões e resultados](docs/design/atividade.png)](docs/design/atividade.png) |
+
+[Ver tema escuro](docs/design/escuro.png) · [Explorar os 22 perfis e atalhos](docs/design/README.md) · [Desempenho e instalação](docs/design/desempenho.md)
 
 ## Como usar
 
@@ -37,9 +65,15 @@ O destino automático fica em `Downloads\Mídias convertidas`, com subpastas por
 
 A integração com o Explorer é opcional. Em **Preferências**, ative o menu para abrir arquivos com uma operação compatível ou um perfil fixado. O conversor sempre abre uma revisão antes de enviar à fila. Ali também é possível escolher de uma a quatro imagens simultâneas. Veja as [medições de desempenho](docs/desempenho-p2.md).
 
-Em **Preferências → Atualizações**, a consulta e o download automáticos são opcionais e vêm desativados. A beta local sem assinatura bloqueia a instalação automática. Veja a [validação do atualizador](docs/validacao-windows.md#atualização-entre-versões-assinadas) e as [medições de distribuição, GPU e OCR](docs/desempenho-p3.md).
+Em **Preferências → Atualizações**, a consulta e o download automáticos são opcionais e vêm desativados. A beta 4 sem assinatura bloqueia a instalação automática. Veja a [validação do atualizador](docs/validacao-windows.md#atualização-entre-versões-assinadas) e as [medições de distribuição, GPU e OCR](docs/desempenho-p3.md).
 
 Durante o processamento, o aplicativo registra entradas e ajustes em `%USERPROFILE%\.converter\queue.jsonl`. Se houver interrupção, a próxima inicialização oferece retomada, revisão e descarte. O registro é removido quando a fila e as pendências de recuperação se esvaziam.
+
+## Como contribuir
+
+Encontrou um problema? [Relate um erro](https://github.com/matheusalbinommarques-netizen/converter/issues/new?template=erro.yml) ou [sugira uma melhoria](https://github.com/matheusalbinommarques-netizen/converter/issues/new?template=sugestao.yml). Os relatos são públicos. Oculte nomes, caminhos pessoais e dados sensíveis nas capturas de tela.
+
+Para contribuir com código ou documentação, consulte o [guia de contribuição](CONTRIBUTING.md) e o [backlog](docs/05-backlog-priorizado.md).
 
 ## Ambiente de desenvolvimento
 

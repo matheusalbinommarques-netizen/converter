@@ -1,0 +1,56 @@
+name: Relatar um erro
+description: Conte o que falhou na instalação, na conversão ou na interface.
+title: "[Erro] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Confira se o problema [já foi relatado](https://github.com/matheusalbinommarques-netizen/converter/issues?q=is%3Aissue). Esta página é pública. Remova nomes, caminhos pessoais, tokens e dados sensíveis. Use arquivos de exemplo sem dados reais.
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do Universal Converter
+      description: Veja a versão na barra lateral ou informe o nome do instalador.
+      placeholder: 1.0.0-beta.4
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Versão do Windows
+      placeholder: Windows 11 x64
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Onde aconteceu?
+      options:
+        - Instalação ou primeira abertura
+        - Imagens ou spritesheets
+        - Vídeo ou áudio
+        - PDF, OCR ou documentos
+        - Fila, perfis ou automação
+        - Interface ou integração com o Windows
+        - Outra área
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Passos para reproduzir
+      description: Se for uma conversão, inclua os formatos de entrada e saída, o perfil e os ajustes usados.
+      placeholder: |
+        1. Adicionei três fotos PNG.
+        2. Escolhi o perfil WebP otimizado.
+        3. Cliquei em Converter.
+    validations:
+      required: true
+  - type: textarea
+    id: resultado
+    attributes:
+      label: O que aconteceu e o que você esperava?
+      description: Inclua a mensagem de erro, se houver, sem dados pessoais.
+    validations:
+      required: true

@@ -1,0 +1,27 @@
+name: Sugerir uma melhoria
+description: Proponha um novo formato, uma função ou uma mudança na interface.
+title: "[Sugestão] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Consulte o [backlog](https://github.com/matheusalbinommarques-netizen/converter/blob/main/docs/05-backlog-priorizado.md) e as [sugestões existentes](https://github.com/matheusalbinommarques-netizen/converter/issues?q=is%3Aissue+label%3Aenhancement). Evite compartilhar arquivos pessoais.
+  - type: textarea
+    id: necessidade
+    attributes:
+      label: O que você quer fazer?
+      description: Descreva a tarefa e a dificuldade que encontrou.
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Como o aplicativo poderia ajudar?
+      description: Dê um exemplo do resultado desejado. Indique os formatos envolvidos, se houver.
+    validations:
+      required: true
+  - type: textarea
+    id: alternativa
+    attributes:
+      label: Como você resolve isso hoje?

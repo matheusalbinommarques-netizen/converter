@@ -15,6 +15,16 @@
 | 17–31 | [P2 · Produtividade](#p2) | Reduzir ajustes repetitivos e permitir conferir o resultado antes de exportar |
 | 32–45 | [P3 · Expansão](#p3) | Atender fluxos especializados, reduzir o pacote e automatizar tarefas |
 
+## Divulgação da beta 4 no GitHub
+
+- [x] Configurar a descrição, o link de versões e os tópicos do repositório.
+- [x] Preparar a [capa de compartilhamento](design/universal-converter.png) com uma captura da conversão em lote.
+- [x] Destacar no [README](../README.md) o download, o aviso de beta sem assinatura, a conferência do SHA-256, os primeiros passos e o status do Windows.
+- [x] Criar os formulários de [erro](../.github/ISSUE_TEMPLATE/erro.yml) e [sugestão](../.github/ISSUE_TEMPLATE/sugestao.yml) e o [guia de contribuição](../CONTRIBUTING.md).
+- [ ] Configurar a capa personalizada na prévia dos links do GitHub.
+- [ ] Integrar a `dev` à `main` e conferir a apresentação pública.
+- [ ] Validar o GitHub Actions no pull request e os dois pacotes após o merge.
+
 ## Como usar
 
 A ordem de leitura é a ordem sugerida de execução. Os códigos UC são estáveis e podem ser mantidos se a prioridade mudar. Marque a caixa quando o critério de aceite estiver atendido e verificado.
