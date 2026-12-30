@@ -2,10 +2,14 @@
 const fs = require('fs');
 const path = require('path');
 const { convertVideoToGif } = require('../infra/videoConverter');
+const { resolveOutputDir } = require('../infra/outputService');
 
 /**
  * Regras de negócio para vídeo -> GIF.
  * Aqui limitamos formatos de entrada e normalizamos opções.
+ *
+ * Saída padrão:
+ *   Downloads/Mídias convertidas/Gifs criados
  */
 async function videoToGif(inputPath, options = {}) {
   if (!fs.existsSync(inputPath)) {
@@ -13,29 +17,23 @@ async function videoToGif(inputPath, options = {}) {
   }
 
   const ext = path.extname(inputPath).toLowerCase();
-  const allowedInputs = ['.mp4', '.mkv', '.avi', '.mov', '.webm'];
+  if (!require('../ui/catalog').accepts('video-gif', inputPath)) throw new Error('Formato de entrada não suportado: ' + ext);
 
-  if (!allowedInputs.includes(ext)) {
-    throw new Error(
-      `Formato de entrada não suportado para GIF: ${ext}. Use um destes: ${allowedInputs.join(', ')}`
-    );
-  }
+  const width =
+    options.width && Number.isFinite(options.width)
+      ? Math.max(100, Math.round(options.width))
+      : undefined;
 
-  const width = options.width && Number.isFinite(options.width)
-    ? Math.max(100, Math.round(options.width))
-    : undefined;
+  const fps =
+    options.fps && Number.isFinite(options.fps)
+      ? Math.max(1, Math.round(options.fps))
+      : undefined;
 
-  const fps = options.fps && Number.isFinite(options.fps)
-    ? Math.max(1, Math.round(options.fps))
-    : undefined;
-
-  const resultPath = await convertVideoToGif(inputPath, {
+  return convertVideoToGif(inputPath, {
     width,
-    fps,
-    outputDir: options.outputDir,
+    fps, startSec:options.startSec, endSec:options.endSec,
+    outputDir: resolveOutputDir('video-gif', options.outputDir),
   });
-
-  return resultPath;
 }
 
 module.exports = {

@@ -1,3 +1,4 @@
+require('./profile');
 // samples/test-video-gif.js
 const path = require('path');
 const { videoToGif } = require('../core/gifConversionService');

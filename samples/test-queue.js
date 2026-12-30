@@ -1,3 +1,4 @@
+require('./profile');
 // samples/test-queue.js
 const { QueueManager } = require('../core/queueManager');
 const { createTask } = require('../core/taskTypes');

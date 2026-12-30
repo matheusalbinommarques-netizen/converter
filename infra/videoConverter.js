@@ -1,172 +1,162 @@
 // infra/videoConverter.js
+// Conversões de vídeo (→ áudio, → GIF, extração de frames) usando ffmpeg.
+// Integrado com outputService para salvar em:
+//   Downloads/Mídias convertidas/...
+
 const fs = require('fs');
 const path = require('path');
-const ffmpeg = require('fluent-ffmpeg');
-const ffmpegStatic = require('ffmpeg-static');
-const ffprobeStatic = require('ffprobe-static');
+const { runFfmpeg, probe } = require('./processRunner');
+const { getOutputDirForKind, withTemporaryDirectory, runWithStagedOutputs } = require('./outputService');
 
-ffmpeg.setFfmpegPath(ffmpegStatic);
-ffmpeg.setFfprobePath(ffprobeStatic.path);
 
 /**
- * Vídeo -> MP3
+ * Garante que o input existe.
  */
-function convertVideoToMp3(inputPath, outputDir) {
-  return new Promise((resolve, reject) => {
-    if (!fs.existsSync(inputPath)) {
-      return reject(new Error(`Arquivo de entrada não encontrado: ${inputPath}`));
-    }
-
-    const { resolveOutputDir } = require('./configService');
-
-const parsed = path.parse(inputPath);
-const targetDir = resolveOutputDir(parsed.dir, outputDir);
-const outputPath = path.join(targetDir, `${parsed.name}.mp3`);
-
-    ffmpeg(inputPath)
-      .noVideo()
-      .audioCodec('libmp3lame')
-      .on('error', (err) => {
-        reject(new Error(`Erro no FFmpeg: ${err.message}`));
-      })
-      .on('end', () => {
-        resolve(outputPath);
-      })
-      .save(outputPath);
-  });
+function assertInputExists(inputPath) {
+  if (!fs.existsSync(inputPath)) {
+    throw new Error(`Arquivo de entrada não encontrado: ${inputPath}`);
+  }
 }
 
 /**
- * Vídeo -> GIF (usando subset de frames)
+ * Garante que o vídeo tem pelo menos uma trilha de áudio.
+ * Se não tiver, lança um erro amigável.
  */
-function convertVideoToGif(inputPath, options = {}) {
+async function ensureHasAudioStream(inputPath) {
+  const meta = await probe(inputPath);
+  const hasAudio =
+    meta &&
+    Array.isArray(meta.streams) &&
+    meta.streams.some((s) => s.codec_type === 'audio');
+
+  if (!hasAudio) {
+    throw new Error('Este vídeo não possui nenhuma trilha de áudio para extrair.');
+  }
+}
+
+// A API legada também precisa preservar os resultados anteriores.
+async function convertVideoToMp3(inputPath, outputDir) {
+  assertInputExists(inputPath);
+  await ensureHasAudioStream(inputPath);
+
+  const [published] = await runWithStagedOutputs('video-mp3', { outputDir }, async (staged) => {
+    const file = path.join(staged.outputDir, path.parse(inputPath).name + '.mp3');
+    await runFfmpeg(['-y','-i',inputPath,'-vn','-c:a','libmp3lame','-b:a','192k',file]);
+    return [file];
+  });
+  return published;
+}
+
+/**
+ * Vídeo -> GIF
+ * options:
+ *   - width: px (opcional)
+ *   - fps: frames/s (opcional)
+ *   - outputDir: opcional
+ *
+ * Se outputDir não for passado, usa:
+ *   Downloads/Mídias convertidas/Gifs criados
+ */
+async function convertVideoToGif(inputPath, options = {}) {
+  assertInputExists(inputPath);
+
   const { width, fps, outputDir } = options;
 
-  return new Promise((resolve, reject) => {
-    if (!fs.existsSync(inputPath)) {
-      return reject(new Error(`Arquivo de entrada não encontrado: ${inputPath}`));
-    }
+  const finalOutputDir = outputDir || getOutputDirForKind('video-gif');
 
-    const parsed = path.parse(inputPath);
-    const targetDir = outputDir || parsed.dir;
-    const outputPath = path.join(targetDir, `${parsed.name}.gif`);
+  if (!fs.existsSync(finalOutputDir)) {
+    fs.mkdirSync(finalOutputDir, { recursive: true });
+  }
 
-    let command = ffmpeg(inputPath);
+  const parsed = path.parse(inputPath);
+  const outPath = path.join(finalOutputDir, `${parsed.name}.gif`);
 
-    if (width && Number.isFinite(width)) {
-      command = command.size(`${Math.round(width)}x?`);
-    }
+  const filters = [];
 
-    if (fps && Number.isFinite(fps)) {
-      command = command.fps(Math.round(fps));
-    }
+  if (width && Number.isFinite(width)) {
+    const w = Math.max(16, Math.round(width));
+    filters.push(`scale=${w}:-1:flags=lanczos`);
+  }
 
-    command
-      .toFormat('gif')
-      .on('error', (err) => {
-        reject(new Error(`Erro no FFmpeg (GIF): ${err.message}`));
-      })
-      .on('end', () => {
-        resolve(outputPath);
-      })
-      .save(outputPath);
-  });
+  if (fps && Number.isFinite(fps)) {
+    const f = Math.max(1, Math.round(fps));
+    filters.push(`fps=${f}`);
+  }
+
+  const segment=await require('./clips').clip(inputPath,options);
+  await runFfmpeg(['-y','-i',inputPath,...segment.args,...(filters.length ? ['-vf',filters.join(',')] : []),'-loop','0',outPath],{duration:segment.duration});
+  return outPath;
 }
 
 /**
- * Descobre FPS do vídeo usando ffprobe.
+ * O limite incide no próprio FFmpeg, antes de gravar os PNGs. Cada execução
+ * recebe seu diretório e só ele é removido depois que o consumidor terminar.
  */
-function getVideoFps(inputPath) {
-  return new Promise((resolve, reject) => {
-    ffmpeg.ffprobe(inputPath, (err, data) => {
-      if (err) {
-        return reject(new Error(`Erro no ffprobe: ${err.message}`));
-      }
+async function withExtractedFrames(inputPath, options, useFrames) {
+  assertInputExists(inputPath);
+  const { width, outputDir, frameCount } = options;
+  if (frameCount != null && (!Number.isSafeInteger(frameCount) || frameCount < 1)) {
+    throw new Error('Informe uma quantidade inteira e positiva de quadros.');
+  }
 
-      const videoStream = data.streams.find((s) => s.codec_type === 'video');
-      if (!videoStream) {
-        return reject(new Error('Nenhum stream de vídeo encontrado.'));
-      }
+  const root = outputDir || getOutputDirForKind('video-spritesheet');
+  return withTemporaryDirectory(root, async (framesDir) => {
+    const pattern = path.join(framesDir, 'frame-%06d.png');
+    const args = ['-i',inputPath];
+    if (Number.isFinite(width) && width > 0) args.push('-vf','scale='+Math.max(16,Math.round(width))+':-1:flags=lanczos');
+    if (frameCount != null) args.push('-frames:v',String(frameCount));
+    await runFfmpeg([...args,pattern], {duration:null,stage:'Extraindo quadros'});
+    const files = (await fs.promises.readdir(framesDir))
+      .filter((name) => /^frame-\d+\.png$/.test(name))
+      .sort()
+      .map((name) => path.join(framesDir, name));
+    if (!files.length) throw new Error('Nenhum quadro foi gerado a partir do vídeo.');
+    return useFrames(files);
+  }, options.cleanupFrames === false);
+}
 
-      const rateStr =
-        videoStream.r_frame_rate ||
-        videoStream.avg_frame_rate ||
-        videoStream.time_base;
-
-      if (!rateStr || !rateStr.includes('/')) {
-        return reject(new Error(`Não foi possível obter FPS a partir de: ${rateStr}`));
-      }
-
-      const [num, den] = rateStr.split('/').map(Number);
-      if (!num || !den) {
-        return reject(new Error(`FPS inválido em r_frame_rate: ${rateStr}`));
-      }
-
-      const fps = num / den;
-      resolve(fps);
-    });
-  });
+// A API de extração avulsa entrega os próprios PNGs ao chamador.
+async function extractAllFramesToPngs(inputPath, options = {}) {
+  return withExtractedFrames(inputPath, { ...options, cleanupFrames: false }, (files) => files);
 }
 
 /**
- * Extrai TODOS os frames do vídeo como PNG, em ordem.
- *
- * @param {string} inputPath
- * @param {object} options
- * @param {number} [options.width] - largura desejada (px)
- * @param {string} [options.outputDir] - pasta onde salvar os frames
- *
- * @returns {Promise<string[]>} caminhos dos PNGs gerados (ordenados)
+ * Obtém FPS aproximado do vídeo usando ffprobe.
  */
-function extractAllFramesToPngs(inputPath, options = {}) {
-  const { width, outputDir } = options;
+async function getVideoFps(inputPath) {
+  assertInputExists(inputPath);
 
-  return new Promise((resolve, reject) => {
-    if (!fs.existsSync(inputPath)) {
-      return reject(new Error(`Arquivo de entrada não encontrado: ${inputPath}`));
-    }
+  const meta = await probe(inputPath);
+  return extractFpsFromMeta(meta);
+}
 
-    const parsed = path.parse(inputPath);
-    const targetDir =
-      outputDir || path.join(parsed.dir, `${parsed.name}_frames`);
+/**
+ * Extrai FPS de metadados do ffprobe.
+ */
+function extractFpsFromMeta(meta) {
+  if (!meta || !meta.streams) return null;
+  const videoStream = meta.streams.find((s) => s.codec_type === 'video');
+  if (!videoStream) return null;
 
-    if (!fs.existsSync(targetDir)) {
-      fs.mkdirSync(targetDir, { recursive: true });
-    }
+  // Tenta r_frame_rate ou avg_frame_rate (formato "30000/1001", etc.)
+  const rateStr = videoStream.r_frame_rate || videoStream.avg_frame_rate;
+  if (!rateStr || rateStr === '0/0') return null;
 
-    let command = ffmpeg(inputPath);
+  const [numStr, denStr] = rateStr.split('/');
+  const num = Number(numStr);
+  const den = Number(denStr || 1);
+  if (!Number.isFinite(num) || !Number.isFinite(den) || den === 0) {
+    return null;
+  }
 
-    if (width && Number.isFinite(width)) {
-      command = command.size(`${Math.round(width)}x?`);
-    }
-
-    // -vsync 0 evita duplicar/pular frames
-    command
-      .output(path.join(targetDir, 'frame-%06d.png'))
-      .outputOptions(['-vsync 0'])
-      .on('error', (err) => {
-        reject(new Error(`Erro no FFmpeg (all frames): ${err.message}`));
-      })
-      .on('end', () => {
-        try {
-          const files = fs
-            .readdirSync(targetDir)
-            .filter((f) => f.toLowerCase().endsWith('.png'))
-            .sort()
-            .map((f) => path.join(targetDir, f));
-
-          resolve(files);
-        } catch (err2) {
-          reject(err2);
-        }
-      })
-      .run();
-  });
+  const fps = num / den;
+  return fps && fps > 0 ? fps : null;
 }
 
 module.exports = {
   convertVideoToMp3,
   convertVideoToGif,
-  getVideoFps,
   extractAllFramesToPngs,
+  withExtractedFrames,
+  getVideoFps,
 };

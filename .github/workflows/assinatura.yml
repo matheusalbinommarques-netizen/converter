@@ -1,0 +1,99 @@
+name: Assinatura do Windows
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  assinatura:
+    if: github.ref == 'refs/heads/main' && github.repository == 'matheusalbinommarques-netizen/converter' && vars.SIGNPATH_ENABLED == 'true'
+    environment: assinatura
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      UC_PUBLISHER_THUMBPRINT: ${{ vars.UC_PUBLISHER_THUMBPRINT }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Conferir configuração
+        id: metadata
+        env:
+          ORG_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY_SLUG: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          APP_CONFIG: ${{ vars.SIGNPATH_APP_CONFIG }}
+          SETUP_CONFIG: ${{ vars.SIGNPATH_SETUP_CONFIG }}
+        run: |
+          foreach ($value in @($env:ORG_ID, $env:PROJECT_SLUG, $env:POLICY_SLUG, $env:APP_CONFIG, $env:SETUP_CONFIG)) {
+            if ([string]::IsNullOrWhiteSpace($value)) { throw 'Configuração SignPath incompleta' }
+          }
+          if ($env:APP_CONFIG -eq $env:SETUP_CONFIG) { throw 'Separe as configurações dos dois executáveis' }
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$') { throw 'Versão inválida' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          if ($env:UC_PUBLISHER_THUMBPRINT -notmatch '^[A-Fa-f0-9]{40}$') { throw 'Certificado esperado não configurado' }
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:ui
+      - run: npm run sign:prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: app
+        with:
+          name: aplicativo-sem-assinatura
+          path: dist/signpath/win-unpacked/Universal Converter.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Solicitar assinatura do aplicativo
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_APP_CONFIG }}
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.metadata.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 2700
+          output-artifact-directory: dist/signpath/signed-app
+      - run: npm run sign:package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: setup
+        with:
+          name: instalador-sem-assinatura
+          path: dist/signpath/UniversalConverter-Setup-*-x64.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Solicitar assinatura do instalador
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_SETUP_CONFIG }}
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.metadata.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 2700
+          output-artifact-directory: dist/signpath/signed-setup
+      - run: npm run sign:finish
+      - run: npm run verify:public -- --signpath
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instalador-assinado-verificado
+          if-no-files-found: error
+          path: |
+            dist/signpath/UniversalConverter-Setup-*-x64.exe
+            dist/signpath/latest.yml
+            dist/signpath/SHA256SUMS.txt

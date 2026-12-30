@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 304 190" fill="none">
+  <defs>
+    <linearGradient id="a" x1=".08" y1=".03" x2=".72" y2=".94">
+      <stop stop-color="#7cdafc"/><stop offset="1" stop-color="#2783f1"/>
+    </linearGradient>
+    <linearGradient id="b" x1=".08" y1=".03" x2=".8" y2=".94">
+      <stop stop-color="#ffc2a7"/><stop offset=".55" stop-color="#fb8c81"/><stop offset="1" stop-color="#f25c80"/>
+    </linearGradient>
+    <linearGradient id="c" x1=".04" y1=".06" x2=".94" y2="1">
+      <stop stop-color="#ad99ff"/><stop offset=".43" stop-color="#8764fc"/><stop offset="1" stop-color="#6037e9"/>
+    </linearGradient>
+    <linearGradient id="white" x1=".1" y1=".1" x2=".66" y2=".95">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#e5dcff"/>
+    </linearGradient>
+    <linearGradient id="glow" x2=".65" y2="1"><stop stop-color="white" stop-opacity=".76"/><stop offset="1" stop-color="white" stop-opacity=".06"/></linearGradient>
+    <filter id="float" x="-60%" y="-50%" width="220%" height="230%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="9" stdDeviation="7" flood-color="#473090" flood-opacity=".18"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="1" flood-color="#453177" flood-opacity=".09"/>
+    </filter>
+    <filter id="small" x="-50%" y="-50%" width="200%" height="210%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="3" stdDeviation="2" flood-color="#4a259c" flood-opacity=".26"/>
+    </filter>
+    <path id="page" d="M18 1H62Q66 1 69 4L94 29Q97 32 97 36V105Q97 122 80 122H18Q1 122 1 105V18Q1 1 18 1Z"/>
+    <path id="fold" d="M64 2Q67 2 70 5L93 28Q96 31 96 34H80Q64 34 64 18Z"/>
+    <path id="star" d="M0-10Q1-1 10 0Q1 1 0 10Q-1 1-10 0Q-1-1 0-10"/>
+  </defs>
+  <use href="#star" fill="#9480ff" transform="translate(42 49)"/>
+  <use href="#star" fill="#ffb36b" transform="translate(232 24) scale(.74)"/>
+  <use href="#star" fill="#957efe" transform="translate(264 123) scale(.78)"/>
+  <circle cx="88" cy="19" r="3" fill="#63c0f7"/><circle cx="31" cy="126" r="2.6" fill="#ff9784"/>
+  <circle cx="273" cy="75" r="3" fill="#b19eff"/>
+  <g transform="translate(45 55) rotate(-19 49 61) scale(.85)" filter="url(#float)">
+    <use href="#page" fill="url(#a)" stroke="url(#glow)" stroke-width="2"/>
+    <use href="#fold" fill="#c4efff" filter="url(#small)"/>
+    <g filter="url(#small)"><rect x="19" y="43" width="57" height="48" rx="10" fill="#fff"/>
+    <circle cx="35" cy="57" r="6" fill="#62bcf5"/>
+    <path d="M24 79L35 69Q38 66 41 69L46 74 56 61Q59 57 62 61L71 72V80Q71 86 65 86H30Q24 86 24 79Z" fill="#65bff9"/></g>
+  </g>
+  <g transform="translate(166 51) rotate(18 49 61) scale(.87)" filter="url(#float)">
+    <use href="#page" fill="url(#b)" stroke="url(#glow)" stroke-width="2"/>
+    <use href="#fold" fill="#ffdfd1" filter="url(#small)"/>
+    <g fill="white" filter="url(#small)"><path d="M35 53Q35 48 39 47L66 39Q71 38 71 43V77H65V53L41 60V85H35Z"/>
+    <ellipse cx="29" cy="85" rx="12" ry="9" transform="rotate(-16 29 85)"/>
+    <ellipse cx="59" cy="77" rx="12" ry="9" transform="rotate(-16 59 77)"/></g>
+  </g>
+  <g transform="translate(99 15) scale(1.08)" filter="url(#float)">
+    <use href="#page" fill="url(#c)" stroke="url(#glow)" stroke-width="1.6"/>
+    <use href="#fold" fill="url(#white)" filter="url(#small)"/>
+    <circle cx="49" cy="69" r="25" fill="url(#white)" filter="url(#small)"/>
+    <path d="M43 59Q43 56 46 58L62 68Q64 69 62 71L46 81Q43 83 43 80Z" fill="#845df6"/>
+  </g>
+</svg>
