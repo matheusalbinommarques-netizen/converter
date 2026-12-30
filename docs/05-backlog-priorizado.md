@@ -21,9 +21,10 @@
 - [x] Preparar a [capa de compartilhamento](design/universal-converter.png) com uma captura da conversão em lote.
 - [x] Destacar no [README](../README.md) o download, o aviso de beta sem assinatura, a conferência do SHA-256, os primeiros passos e o status do Windows.
 - [x] Criar os formulários de [erro](../.github/ISSUE_TEMPLATE/erro.yml) e [sugestão](../.github/ISSUE_TEMPLATE/sugestao.yml) e o [guia de contribuição](../CONTRIBUTING.md).
-- [ ] Configurar a capa personalizada na prévia dos links do GitHub.
-- [ ] Integrar a `dev` à `main` e conferir a apresentação pública.
-- [ ] Validar o GitHub Actions no pull request e os dois pacotes após o merge.
+- [x] Ativar a [capa personalizada](https://repository-images.githubusercontent.com/1108010520/a602447b-a4a3-43a3-b026-114271ec9f5e) na prévia dos links do GitHub e verificar o acesso público à imagem.
+- [x] Integrar a `dev` à `main` pelo [PR #3](https://github.com/matheusalbinommarques-netizen/converter/pull/3). Conferir na página pública o README, o link da beta 4 e os campos dos dois [formulários de feedback](https://github.com/matheusalbinommarques-netizen/converter/issues/new/choose).
+- [x] Validar os 73 testes e a interface do Electron no [push da dev](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52644195150) e no [pull request](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52644223439).
+- [x] Validar a [main após o merge](https://github.com/matheusalbinommarques-netizen/converter/actions/runs/52644586794). Passaram os 73 testes, a interface, a preparação offline, a segunda abertura e as 26 operações nas edições pública e Full.
 
 ## Como usar
 
